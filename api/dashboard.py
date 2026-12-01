@@ -1231,15 +1231,33 @@ def _opcoes_turma():
 
 
 def _turma_do_deal(d):
-    """Texto da turma (label da opção, se o campo for de lista). '' quando vazio."""
+    """Texto da(s) turma(s) do campo Turma Genera (seleção múltipla). '' quando vazio.
+    Aceita v1 (na raiz, ids separados por vírgula) e v2 (em custom_fields: lista, dict com values, label ou id)."""
     v = d.get(CAMPO_TURMA_GENERA)
-    if isinstance(v, dict):
-        v = v.get("label") or v.get("value")
-    if v in (None, ""):
+    if v in (None, "", [], {}) and isinstance(d.get("custom_fields"), dict):
+        v = d["custom_fields"].get(CAMPO_TURMA_GENERA)
+    if v in (None, "", [], {}):
         return ""
     ops = _opcoes_turma()
-    partes = [ops.get(x.strip(), x.strip()) for x in str(v).split(",") if x.strip()]
-    return ", ".join(partes)
+
+    def texto(x):
+        if isinstance(x, dict):
+            if x.get("label"):
+                return str(x["label"])
+            x = x.get("id", x.get("value"))
+        if x in (None, ""):
+            return ""
+        return ops.get(str(x).strip(), str(x).strip())
+
+    if isinstance(v, dict) and isinstance(v.get("values"), list):
+        v = v["values"]
+    if isinstance(v, dict):
+        itens = [v]
+    elif isinstance(v, list):
+        itens = v
+    else:
+        itens = [x for x in str(v).split(",")]
+    return " ; ".join(t for t in (texto(x) for x in itens) if t)
 
 
 def _erro_turma(turma):
