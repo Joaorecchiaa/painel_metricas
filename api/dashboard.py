@@ -1218,6 +1218,155 @@ def montar_closers(ano_param, mes_param):
                                     "recorte": "closers do Olympus com meta", "atualizado": _fuso.agora_brasil().strftime("%d/%m/%Y %H:%M")}}}
 
 
+# ---------- Aba Ganhos (Olympus, detalhado por closer + validação da turma) ----------
+CAMPO_TURMA_GENERA = "df386d1fe30c2d50e50cdac0f98cd58dd29674da"   # "Turma Genera" (campo do negócio)
+
+
+@functools.lru_cache(maxsize=1)
+def _opcoes_turma():
+    try:
+        return _pd.opcoes_campo(CAMPO_TURMA_GENERA)
+    except Exception:
+        return {}
+
+
+def _turma_do_deal(d):
+    """Texto da turma (label da opção, se o campo for de lista). '' quando vazio."""
+    v = d.get(CAMPO_TURMA_GENERA)
+    if isinstance(v, dict):
+        v = v.get("label") or v.get("value")
+    if v in (None, ""):
+        return ""
+    ops = _opcoes_turma()
+    partes = [ops.get(x.strip(), x.strip()) for x in str(v).split(",") if x.strip()]
+    return ", ".join(partes)
+
+
+def _erro_turma(turma):
+    """None = turma ok. Erro se vazia ou se o nome da turma tem ASSÍNCRONA."""
+    if not turma.strip():
+        return "Sem turma"
+    if "assincron" in norm(turma):
+        return "Turma assíncrona"
+    return None
+
+
+def montar_ganhos(ano_param, mes_param, so_erros=False):
+    """Aba Ganhos: todos os ganhos válidos do mês (data de ganho, Brasília) dos closers do Olympus,
+    por closer (M1/M2 da CRN), com a validação do campo Turma Genera."""
+    hoje = hoje_brt()
+    ano, mes = ano_param or hoje.year, mes_param or hoje.month
+    ano, mes, colaboradores, metas, aviso = carregar_mes_com_fallback(ano, mes)
+    users_map = pd_users()
+    validos = buscar_deals_ganhos(ano, mes, users_map)
+    colab_lista = next(iter(colaboradores.values()))["_colab"] if colaboradores else []
+    por = _m1.ganhos_por_closer(validos, colab_lista, _funis_cached(), users_map)
+    closers, linhas_plano = [], []
+    for nome, c in colaboradores.items():
+        if c["subarea"] != "mgm":
+            continue
+        deals = sorted(por.get(nome, {}).get("deals", []), key=lambda d: str(d.get("won_time")))
+        itens = []
+        for d in deals:
+            turma = _turma_do_deal(d)
+            erro = _erro_turma(turma)
+            if so_erros and not erro:
+                continue
+            ganho = _fuso.para_brasil(d.get("won_time"))
+            itens.append({"id": d.get("id"), "url": f"https://{PD_DOMAIN}/deal/{d.get('id')}",
+                          "titulo": d.get("title") or f"Negócio {d.get('id')}",
+                          "data": ganho.strftime("%d/%m/%Y %H:%M") if ganho else "",
+                          "turma": turma, "erro_turma": erro,
+                          "bruto": round(_m2.bruto([d]), 2), "multi": round(_m2.multiplicador([d]), 2)})
+        if not itens:
+            continue
+        closers.append({"nome": c["nome_exibicao"], "qtd": len(itens), "erros": sum(1 for i in itens if i["erro_turma"]),
+                        "bruto": round(sum(i["bruto"] for i in itens), 2), "multi": round(sum(i["multi"] for i in itens), 2),
+                        "vendas": itens})
+    closers.sort(key=lambda r: -r["multi"])
+    for c in closers:
+        for i in c["vendas"]:
+            linhas_plano.append([c["nome"], i["id"], i["titulo"], i["data"], i["turma"], i["erro_turma"] or "OK", i["bruto"], i["multi"]])
+    tot = {"qtd": sum(c["qtd"] for c in closers), "erros": sum(c["erros"] for c in closers),
+           "bruto": round(sum(c["bruto"] for c in closers), 2), "multi": round(sum(c["multi"] for c in closers), 2)}
+    return {"ganhos": {"mes": mes, "ano": ano, "aviso": aviso, "closers": closers, "total": tot, "so_erros": so_erros,
+                       "carimbo": {"crn_versao": crn.versao(), "eixo": "data de ganho", "valor": "bruto e c/ multiplicador",
+                                   "recorte": "closers do Olympus", "atualizado": _fuso.agora_brasil().strftime("%d/%m/%Y %H:%M")}},
+            "_linhas": linhas_plano}
+
+
+def _col_letra(i):
+    s = ""
+    i += 1
+    while i:
+        i, r = divmod(i - 1, 26)
+        s = chr(65 + r) + s
+    return s
+
+
+def gerar_xlsx(abas):
+    """xlsx mínimo, sem dependências. abas = [(nome, cabecalho, linhas, larguras)]. Número = célula numérica."""
+    import zipfile
+    from xml.sax.saxutils import escape
+
+    def celula(ref, v, estilo):
+        if isinstance(v, (int, float)) and not isinstance(v, bool):
+            return f'<c r="{ref}" s="{estilo}"><v>{v}</v></c>'
+        return f'<c r="{ref}" s="{estilo}" t="inlineStr"><is><t xml:space="preserve">{escape(str(v if v is not None else ""))}</t></is></c>'
+
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+        z.writestr("[Content_Types].xml",
+                   '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
+                   '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/>'
+                   '<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>'
+                   '<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>'
+                   + "".join(f'<Override PartName="/xl/worksheets/sheet{n+1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>' for n in range(len(abas)))
+                   + '</Types>')
+        z.writestr("_rels/.rels", '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+                   '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>')
+        z.writestr("xl/workbook.xml", '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" '
+                   'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>'
+                   + "".join(f'<sheet name="{escape(a[0])}" sheetId="{n+1}" r:id="rId{n+1}"/>' for n, a in enumerate(abas)) + '</sheets></workbook>')
+        z.writestr("xl/_rels/workbook.xml.rels", '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+                   + "".join(f'<Relationship Id="rId{n+1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet{n+1}.xml"/>' for n in range(len(abas)))
+                   + f'<Relationship Id="rId{len(abas)+1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>')
+        z.writestr("xl/styles.xml", '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+                   '<numFmts count="1"><numFmt numFmtId="164" formatCode="&quot;R$&quot; #,##0.00"/></numFmts>'
+                   '<fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts>'
+                   '<fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills>'
+                   '<borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders>'
+                   '<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>'
+                   '<cellXfs count="3"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>'
+                   '<xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/>'
+                   '<xf numFmtId="164" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>')
+        for n, (nome, cab, linhas, larg) in enumerate(abas):
+            rows = ['<row r="1">' + "".join(celula(f"{_col_letra(j)}1", h, 1) for j, h in enumerate(cab)) + "</row>"]
+            for k, lin in enumerate(linhas, start=2):
+                cels = []
+                for j, v in enumerate(lin):
+                    moeda = isinstance(v, float) or (cab[j].lower().startswith(("bruto", "c/ mult")) and isinstance(v, (int, float)))
+                    cels.append(celula(f"{_col_letra(j)}{k}", v, 2 if moeda else 0))
+                rows.append(f'<row r="{k}">' + "".join(cels) + "</row>")
+            cols = "<cols>" + "".join(f'<col min="{j+1}" max="{j+1}" width="{w}" customWidth="1"/>' for j, w in enumerate(larg)) + "</cols>"
+            z.writestr(f"xl/worksheets/sheet{n+1}.xml", '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+                       '<sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>'
+                       + cols + "<sheetData>" + "".join(rows) + "</sheetData></worksheet>")
+    return buf.getvalue()
+
+
+def xlsx_ganhos(ano_param, mes_param, so_erros=False):
+    r = montar_ganhos(ano_param, mes_param, so_erros)
+    g = r["ganhos"]
+    resumo = [[c["nome"], c["qtd"], c["erros"], c["bruto"], c["multi"]] for c in g["closers"]]
+    resumo.append(["TOTAL OLYMPUS", g["total"]["qtd"], g["total"]["erros"], g["total"]["bruto"], g["total"]["multi"]])
+    abas = [("Ganhos", ["Closer", "ID", "Negócio", "Data do ganho", "Turma Genera", "Situação da turma", "Bruto", "C/ multiplicador"],
+             r["_linhas"], [24, 10, 48, 18, 34, 18, 16, 18]),
+            ("Resumo por closer", ["Closer", "Vendas", "Erros de turma", "Bruto", "C/ multiplicador"], resumo, [26, 10, 16, 16, 18])]
+    return gerar_xlsx(abas), f"ganhos_olympus_{g['ano']}-{g['mes']:02d}{'_erros_turma' if so_erros else ''}.xlsx"
+
+
+
 def montar_atingimento_historico(ano, mes, dia_inicio, dia_fim):
     """Só cálculo (não vai pro painel) — reconstrói o Atingimento (%) de cada dia,
     olhando só os negócios que já estavam ganhos até aquela data (won_time <= dia).
@@ -2279,7 +2428,7 @@ class handler(BaseHTTPRequestHandler):
                 negado = (401, "Login necessário.")
             elif rota in ("metas_ba", "historico_mql_ganhos", "atingimento_historico") and papel_sessao != "admin":
                 negado = (403, "Sem acesso a esta aba.")
-            elif rota in ("closers", "perdidos_reunioes") and papel_sessao not in ("admin", "olympus"):
+            elif rota in ("closers", "perdidos_reunioes", "ganhos", "ganhos_xlsx") and papel_sessao not in ("admin", "olympus"):
                 negado = (403, "Sem acesso a esta aba.")
             if negado:
                 body = json.dumps({"erro": negado[1], "login_necessario": negado[0] == 401}, ensure_ascii=False).encode("utf-8")
@@ -2319,6 +2468,28 @@ class handler(BaseHTTPRequestHandler):
                 self.send_header("Access-Control-Allow-Origin", "*")
                 self.end_headers()
                 self.wfile.write(body)
+                return
+
+            if rota == "ganhos":
+                so_erros = query.get("so_erros", ["0"])[0] == "1"
+                payload = montar_ganhos(ano_param, mes_param, so_erros)
+                payload.pop("_linhas", None)
+                body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json; charset=utf-8")
+                self.send_header("Access-Control-Allow-Origin", "*")
+                self.end_headers()
+                self.wfile.write(body)
+                return
+
+            if rota == "ganhos_xlsx":
+                dados, nome_arq = xlsx_ganhos(ano_param, mes_param, query.get("so_erros", ["0"])[0] == "1")
+                self.send_response(200)
+                self.send_header("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+                self.send_header("Content-Disposition", f'attachment; filename="{nome_arq}"')
+                self.send_header("Access-Control-Allow-Origin", "*")
+                self.end_headers()
+                self.wfile.write(dados)
                 return
 
             if rota == "closers":
