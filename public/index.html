@@ -69,7 +69,7 @@
   .aba-btn.ativa { color: var(--ink); border-bottom-color: #0b0b0f; }
   .aba-btn:hover { color: var(--ink); }
   body.sem-login nav.abas, body.sem-login #paginaMetricas, body.sem-login #paginaProdutos, body.sem-login #paginaPerdidos,
-  body.sem-login #paginaClosers, body.sem-login #paginaMetasBA { display: none !important; }
+  body.sem-login #paginaClosers, body.sem-login #paginaGanhos, body.sem-login #paginaMetasBA { display: none !important; }
   .sub { color: rgba(255,255,255,0.55); font-size: 10px; margin-top: 2px; letter-spacing: 0.03em; text-transform: uppercase; }
   .badge-dias-uteis {
     font-size: 11px;
@@ -504,6 +504,7 @@
   table.vd td.c-val, table.vd th.c-val { padding-right: 14px; font-variant-numeric: tabular-nums; }
   table.vd tr:last-child td { border-bottom: none; }
   table.vd .c-hora { width: 80px; }
+  #ganhosLista table.vd .c-hora { width: 125px; white-space: nowrap; }
   table.vd .c-val { width: 150px; text-align: right; }
   table.vd td.c-neg { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   table.vd td.c-neg a { margin-right: 8px; }
@@ -564,6 +565,7 @@
   <button class="aba-btn" id="btnAbaPerdidos" onclick="mostrarPagina('perdidos')">Perdidos</button>
   <button class="aba-btn" id="btnAbaMetasBA" onclick="mostrarPagina('metasba')">Metas BA</button>
   <button class="aba-btn" id="btnAbaClosers" onclick="mostrarPagina('closers')">Closers</button>
+  <button class="aba-btn" id="btnAbaGanhos" onclick="mostrarPagina('ganhos')">Ganhos</button>
 </nav>
 
 <div id="paginaMetricas">
@@ -657,6 +659,21 @@
   </div>
 </div>
 
+<div id="paginaGanhos" style="display:none;">
+  <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap; margin-bottom:10px;">
+    <span class="sub" style="color:var(--muted);">Ganhos do mês do Olympus, por closer · com validação da Turma Genera</span>
+    <label style="font-size:12px;"><input type="checkbox" id="ganhosSoErros" onchange="carregarGanhos()"> Só com erro de turma</label>
+    <button id="btnAtualizarGanhos" onclick="carregarGanhos()">Atualizar</button>
+    <button id="btnExportarGanhos" onclick="exportarGanhos()">Exportar Excel</button>
+  </div>
+  <div id="ganhosCarregando" class="status-vazio" style="padding:20px 0;">Clique em "Ganhos" pra carregar</div>
+  <div id="ganhosConteudo" style="display:none;">
+    <div id="ganhosResumo" class="vd-resumo"></div>
+    <div id="ganhosLista"></div>
+    <div id="ganhosCarimbo" style="font-size:11px; color:var(--muted); margin-top:8px;"></div>
+  </div>
+</div>
+
 <div id="paginaClosers" style="display:none;">
   <div class="filtro-perdidos">
     <span class="sub" style="color:var(--muted);">Closers do Olympus · vendido no mês e quanto falta para a meta</span>
@@ -732,6 +749,7 @@ function aplicarPapelNaUI() {
   const mostra = (id, v) => { const el = document.getElementById(id); if (el) el.style.display = v ? "" : "none"; };
   mostra("btnAbaMetasBA", admin);
   mostra("btnAbaClosers", admin || oly);
+  mostra("btnAbaGanhos", admin || oly);
   mostra("btnSubPerdValidadas", admin || oly);
   mostra("blocoOlympus", admin || oly);
   mostra("blocoSniper", admin || sni);
@@ -1047,13 +1065,94 @@ function mostrarPagina(pagina) {
   document.getElementById("btnAbaMetasBA").classList.toggle("ativa", pagina === "metasba");
   document.getElementById("paginaClosers").style.display = pagina === "closers" ? "" : "none";
   document.getElementById("btnAbaClosers").classList.toggle("ativa", pagina === "closers");
+  document.getElementById("paginaGanhos").style.display = pagina === "ganhos" ? "" : "none";
+  document.getElementById("btnAbaGanhos").classList.toggle("ativa", pagina === "ganhos");
   if (pagina === "closers" && !closersCarregado) carregarClosers();
+  if (pagina === "ganhos" && !ganhosCarregado) carregarGanhos();
   if (pagina === "metasba" && !metasBaCarregada) {
     carregarMetasBA(false);
   }
 }
 
 let metasBaCarregada = false;
+let ganhosCarregado = false;
+
+function paramsGanhos(rota) {
+  return new URLSearchParams({ route: rota, mes: document.getElementById("seletorMes").value, ano: document.getElementById("seletorAno").value,
+                               so_erros: document.getElementById("ganhosSoErros").checked ? "1" : "0" });
+}
+
+async function carregarGanhos() {
+  const btn = document.getElementById("btnAtualizarGanhos");
+  const carregando = document.getElementById("ganhosCarregando");
+  const conteudo = document.getElementById("ganhosConteudo");
+  btn.disabled = true; btn.textContent = "Carregando...";
+  carregando.style.display = ""; carregando.textContent = "Carregando..."; conteudo.style.display = "none";
+  try {
+    const resp = await fetch(`${API_URL}?${paramsGanhos("ganhos").toString()}`, { cache: "no-store", headers: authHeaders() });
+    const data = await resp.json();
+    if (data.erro) throw new Error(data.erro);
+    renderizarGanhos(data.ganhos);
+    ganhosCarregado = true;
+    carregando.style.display = "none"; conteudo.style.display = "";
+  } catch (e) {
+    carregando.textContent = "Erro ao carregar: " + e.message;
+  } finally {
+    btn.disabled = false; btn.textContent = "Atualizar";
+  }
+}
+
+async function exportarGanhos() {
+  const btn = document.getElementById("btnExportarGanhos");
+  btn.disabled = true; btn.textContent = "Gerando...";
+  try {
+    const resp = await fetch(`${API_URL}?${paramsGanhos("ganhos_xlsx").toString()}`, { cache: "no-store", headers: authHeaders() });
+    if (!resp.ok) throw new Error("falha ao gerar o arquivo (" + resp.status + ")");
+    const blob = await resp.blob();
+    const nome = (resp.headers.get("Content-Disposition") || "").match(/filename="?([^";]+)"?/);
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = nome ? nome[1] : "ganhos_olympus.xlsx";
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  } catch (e) {
+    alert("Erro ao exportar: " + e.message);
+  } finally {
+    btn.disabled = false; btn.textContent = "Exportar Excel";
+  }
+}
+
+function renderizarGanhos(g) {
+  const m = v => fmtMoedaBA(v);
+  const esc = t => String(t ?? "").replace(/[&<>"]/g, ch => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[ch]));
+  const t = g.total;
+  document.getElementById("ganhosResumo").innerHTML =
+    `<strong>${t.qtd} ${t.qtd === 1 ? "venda" : "vendas"}</strong> · <span class="vd-lbl">Bruto</span><strong>${m(t.bruto)}</strong> · <span class="vd-lbl">C/ multiplicador</span><strong>${m(t.multi)}</strong> · ` +
+    `<span class="vd-lbl">Erros de turma</span><strong style="color:${t.erros ? "#b91c1c" : "inherit"}">${t.erros}</strong>`;
+  if (!g.closers.length) {
+    document.getElementById("ganhosLista").innerHTML = `<div class="status-vazio" style="padding:12px 0;">${g.so_erros ? "Nenhuma venda com erro de turma." : "Nenhuma venda no período."}</div>`;
+  } else {
+    document.getElementById("ganhosLista").innerHTML = g.closers.map(c => `
+      <details class="vd-card" ${c.erros ? "open" : ""}>
+        <summary>
+          <span class="vd-seta">▶</span>
+          <span class="vd-nome">${esc(c.nome)}</span>
+          <span class="vd-qtd">${c.qtd} ${c.qtd === 1 ? "venda" : "vendas"}${c.erros ? ` · <span style="color:#b91c1c">${c.erros} com erro de turma</span>` : ""}</span>
+          <span class="vd-esp"></span>
+          <span class="vd-tot"><span class="vd-lbl">Bruto</span>${m(c.bruto)}</span>
+          <span class="vd-tot"><span class="vd-lbl">C/ mult.</span>${m(c.multi)}</span>
+        </summary>
+        <table class="vd">
+          <thead><tr><th class="c-hora">Data</th><th>Negócio</th><th>Turma Genera</th><th>Situação</th><th class="c-val">Bruto</th><th class="c-val">C/ multiplicador</th></tr></thead>
+          <tbody>${c.vendas.map(v => `<tr><td class="c-hora">${v.data}</td><td class="c-neg"><a href="${v.url}" target="_blank" rel="noopener">#${v.id}</a>${esc(v.titulo)}</td><td>${esc(v.turma) || "—"}</td><td>${v.erro_turma ? `<span class="pill pill-vermelho" style="background:#fee2e2;color:#b91c1c;">${esc(v.erro_turma)}</span>` : "OK"}</td><td class="c-val">${m(v.bruto)}</td><td class="c-val">${m(v.multi)}</td></tr>`).join("")}</tbody>
+        </table>
+      </details>`).join("");
+  }
+  const k = g.carimbo;
+  document.getElementById("ganhosCarimbo").textContent =
+    `CRN ${k.crn_versao} · Eixo: ${k.eixo} · Valor: ${k.valor} · Recorte: ${k.recorte} · Erro de turma: campo vazio ou com "assíncrona" · Atualizado: ${k.atualizado}` + (g.aviso ? " ⚠ " + g.aviso : "");
+}
+
 let closersCarregado = false;
 
 async function carregarClosers() {
