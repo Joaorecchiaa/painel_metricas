@@ -2134,8 +2134,10 @@ def montar_painel(ano_param=None, mes_param=None, papel=None):
             f = _f1.faixas(por_squad_fc.get(s_int, []), hoje, fim_do_mes)
             item = {"p20": f[20], "p50": f[50], "p70": f[70], "media": _f2.media_ponderada(f), "em_aberto": f["em_aberto"],
                     "realizado_bruto": linha_sq["realizado_bruto"], "meta_mes": linha_sq["meta_mes"]}
-            for k in soma:
-                soma[k] += item[k]
+            for k in ("p20", "p50", "p70"):   # valor ponderado = valor do pipe × probabilidade
+                item[k + "_pond"] = item[k] * int(k[1:]) / 100
+            for k in list(soma) + ["p20_pond", "p50_pond", "p70_pond"]:
+                soma[k] = soma.get(k, 0.0) + item[k]
             forecast_mes[rot] = item
         if len(forecast_mes) > 1:
             forecast_mes["Total"] = dict(soma)
