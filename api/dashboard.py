@@ -1433,6 +1433,29 @@ def montar_forecast_detalhe():
     def vazia(r):
         return not (r["em_aberto"] or r["realizado"] or r["perda"])
 
+    def item(d, dia):
+        return {"id": d.get("id"), "url": f"https://{PD_DOMAIN}/deal/{d.get('id')}", "titulo": d.get("title") or f"Negócio {d.get('id')}",
+                "valor": round(float(_m2.bruto([d])), 2), "dia": dia.isoformat() if dia else ""}
+
+    def negocios(g, ini, fim):
+        """Negócios que formam a linha: pipe por faixa (20/50/70), perdidos e ganhos do dia."""
+        out = {"p20": [], "p50": [], "p70": [], "perdidos": [], "ganhos": []}
+        for d in g["abertos"]:
+            dp = dia_prev(d)
+            if dp and ini <= dp <= fim and d.get("probability") in (20, 50, 70):
+                out["p%d" % d["probability"]].append(item(d, dp))
+        for d in g["perdidos"]:
+            dp = dia_prev(d)
+            if dp and ini <= dp <= fim:
+                out["perdidos"].append(item(d, dp))
+        for d in g["ganhos"]:
+            dg = _fuso.data_brasil(d.get("won_time"))
+            if dg and ini <= dg <= fim:
+                out["ganhos"].append(item(d, dg))
+        for lista in out.values():
+            lista.sort(key=lambda x: -x["valor"])
+        return out
+
     def arred(r):
         return {k: (round(v, 2) if isinstance(v, float) else v) for k, v in r.items()}
 
@@ -1467,7 +1490,7 @@ def montar_forecast_detalhe():
         for n, g in por.items():
             rc = calcula(g, ini, fim)
             if not vazia(rc):
-                filhos.append({"nome": nome_exib(n), **arred(rc)})
+                filhos.append({"nome": nome_exib(n), **arred(rc), "negocios": negocios(g, ini, fim)})
         filhos.sort(key=lambda x: -x["total_prev"])
         lin_dias.append({"dia": "antes" if k == ANTES else k.isoformat(), "hoje": k == hoje, **arred(r), "closers": filhos})
     lin_closers = []
@@ -1480,7 +1503,7 @@ def montar_forecast_detalhe():
             ini, fim = janela(k)
             rc = calcula(g, ini, fim)
             if not vazia(rc):
-                filhos.append({"dia": "antes" if k == ANTES else k.isoformat(), "hoje": k == hoje, **arred(rc)})
+                filhos.append({"dia": "antes" if k == ANTES else k.isoformat(), "hoje": k == hoje, **arred(rc), "negocios": negocios(g, ini, fim)})
         lin_closers.append({"nome": nome_exib(n), **arred(r), "dias": filhos})
     lin_closers.sort(key=lambda x: -x["total_prev"])
     return {"forecast_detalhe": {
