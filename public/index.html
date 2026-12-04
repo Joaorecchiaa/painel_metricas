@@ -500,6 +500,20 @@
   .fc-grade div { background: #f6f6f8; border-radius: 6px; padding: 7px 9px; }
   .fc-grade b { display: block; font-size: 13px; margin-top: 2px; }
   .fc-sub { display: block; font-size: 10px; color: var(--muted); margin-top: 2px; }
+  .fc-det { margin: 0 0 12px; }
+  .fc-det-topo { display: flex; align-items: center; gap: 12px; margin: 6px 0; }
+  .fc-det-btn { background: none; border: none; border-bottom: 2px solid transparent; padding: 4px 2px; font-size: 11px; font-weight: 600; color: var(--muted); cursor: pointer; }
+  .fc-det-btn.ativa { color: var(--ink); border-bottom-color: #0b0b0f; }
+  table.fct { width: 100%; border-collapse: collapse; font-size: 12px; background: #fff; border: 1px solid var(--line, #e5e5ea); border-radius: 8px; overflow: hidden; table-layout: fixed; }
+  table.fct th { text-align: right; font-size: 10px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); background: #f6f6f8; padding: 8px 10px; }
+  table.fct td { text-align: right; padding: 7px 10px; border-top: 1px solid #eeeef2; }
+  table.fct th:first-child, table.fct td:first-child { text-align: left; width: 22%; }
+  table.fct tr.pai { cursor: pointer; font-weight: 600; }
+  table.fct tr.pai:hover { background: #f9f9fb; }
+  table.fct tr.filho td { background: #fafafc; font-weight: 400; color: #374151; }
+  table.fct tr.filho td:first-child { padding-left: 28px; }
+  table.fct tr.total td { border-top: 2px solid #0b0b0f; font-weight: 700; background: #f6f6f8; }
+  table.fct .seta { display: inline-block; width: 14px; color: var(--muted); font-size: 9px; }
   /* Closers: vendas do dia */
   .vd-resumo { margin: 4px 0 12px; font-size: 13px; }
   .vd-card { border: 1px solid var(--border); border-radius: 8px; margin-bottom: 12px; overflow: hidden; background: #fff; }
@@ -589,6 +603,14 @@
     <h2 class="titulo-tabela">FORECAST DO MÊS</h2>
     <div id="forecastCards" class="fc-wrap"></div>
     <div id="forecastObs" style="font-size:11px; color:var(--muted); margin:-8px 0 14px;"></div>
+    <div id="forecastDetalhe" class="fc-det" style="display:none;">
+      <div class="fc-det-topo">
+        <span class="fc-lbl">Forecast quebrado</span>
+        <button class="fc-det-btn ativa" id="fcBtnDia" onclick="fcMostrar('dia')">Por dia</button>
+        <button class="fc-det-btn" id="fcBtnCloser" onclick="fcMostrar('closer')">Por closer</button>
+      </div>
+      <div class="tabela-wrap"><table class="fct" id="fcTabela"></table></div>
+    </div>
   </div>
   <div id="blocoOlympus">
   <h2 class="titulo-tabela">OLYMPUS</h2>
@@ -1248,12 +1270,48 @@ function renderizarClosers(c) {
     `CRN ${k.crn_versao} · Eixo: ${k.eixo} · Valor: ${k.valor} · Recorte: ${k.recorte} · Atualizado: ${k.atualizado}`;
 }
 
+let fcDetalhe = null, fcVisao = "dia";
+function fcMostrar(v) {
+  fcVisao = v;
+  document.getElementById("fcBtnDia").classList.toggle("ativa", v === "dia");
+  document.getElementById("fcBtnCloser").classList.toggle("ativa", v === "closer");
+  desenharForecastDetalhe();
+}
+function fcAlternar(id) {
+  document.querySelectorAll(`#fcTabela tr[data-pai="${id}"]`).forEach(tr => tr.style.display = tr.style.display === "none" ? "" : "none");
+  const seta = document.getElementById("fcSeta" + id);
+  if (seta) seta.textContent = seta.textContent === "▶" ? "▼" : "▶";
+}
+function desenharForecastDetalhe() {
+  const el = document.getElementById("fcTabela");
+  const d = fcDetalhe;
+  const bloco = document.getElementById("forecastDetalhe");
+  if (!d || !(d.dias || []).length) { bloco.style.display = "none"; return; }
+  bloco.style.display = "";
+  const m = v => fmtMoeda(v);
+  const fmtDia = iso => { const [a, mm, dd] = iso.split("-"); const nomes = ["dom","seg","ter","qua","qui","sex","sáb"]; return `${dd}/${mm} (${nomes[new Date(+a, +mm - 1, +dd).getDay()]})`; };
+  const cols = x => `<td>${m(x.p20_pond)}</td><td>${m(x.p50_pond)}</td><td>${m(x.p70_pond)}</td><td><b>${m(x.media)}</b></td><td>${m(x.em_aberto)}</td>`;
+  const cab = r => `<thead><tr><th>${r}</th><th>20% pond.</th><th>50% pond.</th><th>70% pond.</th><th>Previsto</th><th>Pipe em aberto</th></tr></thead>`;
+  const linhas = (itens, rotulo, filhos, rotFilho) => itens.map((x, n) => {
+    const id = fcVisao + n;
+    return `<tr class="pai" onclick="fcAlternar('${id}')"><td><span class="seta" id="fcSeta${id}">▶</span>${rotulo(x)}</td>${cols(x)}</tr>` +
+      filhos(x).map(f => `<tr class="filho" data-pai="${id}" style="display:none"><td>${rotFilho(f)}</td>${cols(f)}</tr>`).join("");
+  }).join("");
+  const t = d.total;
+  const total = `<tr class="total"><td>TOTAL</td>${cols(t)}</tr>`;
+  el.innerHTML = fcVisao === "dia"
+    ? cab("Dia") + `<tbody>${linhas(d.dias, x => fmtDia(x.dia), x => x.closers, f => f.nome)}${total}</tbody>`
+    : cab("Closer") + `<tbody>${linhas(d.closers, x => x.nome, x => x.dias, f => fmtDia(f.dia))}${total}</tbody>`;
+}
+
 function renderizarForecastMes(fc) {
   const bloco = document.getElementById("blocoForecast");
   const sq = (fc && fc.squads) || {};
   const nomes = Object.keys(sq);
   if (!nomes.length) { bloco.style.display = "none"; return; }
   bloco.style.display = "";
+  fcDetalhe = fc.detalhe || null;
+  desenharForecastDetalhe();
   const m = v => fmtMoeda(v);
   const cor = v => v >= 100 ? "#15803d" : v >= 80 ? "#b45309" : "#b91c1c";
   document.getElementById("forecastCards").innerHTML = nomes.map(n => {
