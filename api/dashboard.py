@@ -1882,6 +1882,8 @@ def filtrar_painel_por_papel(res, papel):
         res["squads"] = {k: v for k, v in res["squads"].items() if k in manter}
         res["produtos_em_aberto_detalhes"] = {k: v for k, v in res["produtos_em_aberto_detalhes"].items() if k == "Olympus"}
         res["previsto_hoje_detalhes"] = {k: v for k, v in res["previsto_hoje_detalhes"].items() if k in manter}
+        if isinstance(res.get("forecast_mes"), dict):
+            res["forecast_mes"]["squads"] = {k: v for k, v in res["forecast_mes"]["squads"].items() if k == "Olympus"}
         res["debug_previsto_hoje_deals"] = {k: v for k, v in res["debug_previsto_hoje_deals"].items() if k == "Olympus"}
         res["debug_closers"] = {k: v for k, v in res["debug_closers"].items() if k == "Olympus"}
         res["mql_pfcc"], res["reaplicacoes"] = zero_mql, zero_reapl
@@ -1893,6 +1895,7 @@ def filtrar_painel_por_papel(res, papel):
         res["squads"] = {k: v for k, v in res["squads"].items() if k == "Sniper"}
         res["produtos_em_aberto_detalhes"] = {k: v for k, v in res["produtos_em_aberto_detalhes"].items() if k in ("Sniper", "Navigator")}
         res["previsto_hoje_detalhes"] = {}
+        res["forecast_mes"] = {"squads": {}}
         res["debug_previsto_hoje_deals"] = {}
         res["debug_closers"] = {}
         if isinstance(res.get("carimbo"), dict):
@@ -2116,6 +2119,36 @@ def montar_painel(ano_param=None, mes_param=None, papel=None):
         ) if comparar_mes_passado else 0.0,
     }
     resultado["mes_passado_rotulo"] = mes_passado_rotulo
+
+    # ---- Forecast do mês (F1 + F2, CRN): realizado + previsto de hoje até o fim do mês, contra a meta ----
+    forecast_mes = {}
+    if e_mes_atual:
+        fim_do_mes = dt.date(ano, mes, calendar.monthrange(ano, mes)[1])
+        por_squad_fc = _deals_por_squad_forecast(pool_previsto, colaboradores, users_map)
+        soma = {"p20": 0.0, "p50": 0.0, "p70": 0.0, "media": 0.0, "em_aberto": 0.0, "realizado_bruto": 0.0, "meta_mes": 0.0}
+        for s_int in SQUADS_FINANCEIROS:
+            rot = rotulo_financeiro[s_int]
+            linha_sq = resultado["squads"].get(rot)
+            if not linha_sq:
+                continue
+            f = _f1.faixas(por_squad_fc.get(s_int, []), hoje, fim_do_mes)
+            item = {"p20": f[20], "p50": f[50], "p70": f[70], "media": _f2.media_ponderada(f), "em_aberto": f["em_aberto"],
+                    "realizado_bruto": linha_sq["realizado_bruto"], "meta_mes": linha_sq["meta_mes"]}
+            for k in soma:
+                soma[k] += item[k]
+            forecast_mes[rot] = item
+        if len(forecast_mes) > 1:
+            forecast_mes["Total"] = dict(soma)
+        for item in forecast_mes.values():
+            item["projecao_bruto"] = item["realizado_bruto"] + item["media"]
+            item["teto_bruto"] = item["realizado_bruto"] + item["em_aberto"]
+            item["pct_atual"] = safe_div(item["realizado_bruto"], item["meta_mes"]) * 100
+            item["pct_projecao"] = safe_div(item["projecao_bruto"], item["meta_mes"]) * 100
+            item["falta_apos_forecast"] = max(0.0, item["meta_mes"] - item["projecao_bruto"])
+            for k in list(item):
+                item[k] = round(item[k], 2)
+    resultado["forecast_mes"] = {"hoje": hoje.isoformat(), "fim": dt.date(ano, mes, calendar.monthrange(ano, mes)[1]).isoformat(),
+                                 "squads": forecast_mes}
 
     # ---- Sniper: reuniões — M6 (CRN) ----
     colab_lista = next(iter(colaboradores.values()))["_colab"] if colaboradores else []
