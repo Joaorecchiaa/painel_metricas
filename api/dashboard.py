@@ -2149,8 +2149,52 @@ def montar_painel(ano_param=None, mes_param=None, papel=None):
             item["falta_apos_forecast"] = max(0.0, item["meta_mes"] - item["projecao_bruto"])
             for k in list(item):
                 item[k] = round(item[k], 2)
+    # Forecast por dia e por closer (Olympus): mesma F1/F2 do card, quebrada por data prevista × dono do deal
+    detalhe_fc = {"dias": [], "closers": []}
+    if e_mes_atual:
+        por_closer_fc = {}
+        for d in por_squad_fc.get("mgm", []):
+            nome_c = owner_nome(d, users_map)
+            por_closer_fc.setdefault(nome_c, []).append(d)
+        celulas = {}      # (closer, dia) → faixas ponderadas
+        for nome_c, lista in por_closer_fc.items():
+            dias_c = sorted({_fuso.data_local(d.get("expected_close_date")) for d in lista if d.get("expected_close_date")})
+            for dia in dias_c:
+                if dia is None or not (hoje <= dia <= fim_do_mes):
+                    continue
+                f = _f1.faixas(lista, dia, dia)
+                if not f["em_aberto"]:
+                    continue
+                celulas[(nome_c, dia)] = {"p20": f[20], "p50": f[50], "p70": f[70], "em_aberto": f["em_aberto"], "media": _f2.media_ponderada(f)}
+
+        def linha_fc(cels):
+            r = {"p20": 0.0, "p50": 0.0, "p70": 0.0, "em_aberto": 0.0, "media": 0.0}
+            for c_ in cels:
+                for k in r:
+                    r[k] += c_[k]
+            r.update({"p20_pond": r["p20"] * 0.2, "p50_pond": r["p50"] * 0.5, "p70_pond": r["p70"] * 0.7})
+            return {k: round(v, 2) for k, v in r.items()}
+
+        def nome_exib(n):
+            c = colaboradores.get(norm(n))
+            return c["nome_exibicao"] if c else (n or "Sem dono")
+
+        dias_todos = sorted({dia for (_, dia) in celulas})
+        for dia in dias_todos:
+            itens = [(n, c_) for (n, dd), c_ in celulas.items() if dd == dia]
+            detalhe_fc["dias"].append({"dia": dia.isoformat(), **linha_fc([c_ for _, c_ in itens]),
+                                       "closers": sorted([{"nome": nome_exib(n), **linha_fc([c_])} for n, c_ in itens],
+                                                         key=lambda x: -x["media"])})
+        for n in por_closer_fc:
+            itens = [(dd, c_) for (nn, dd), c_ in celulas.items() if nn == n]
+            if not itens:
+                continue
+            detalhe_fc["closers"].append({"nome": nome_exib(n), **linha_fc([c_ for _, c_ in itens]),
+                                          "dias": [{"dia": dd.isoformat(), **linha_fc([c_])} for dd, c_ in sorted(itens, key=lambda x: x[0])]})
+        detalhe_fc["closers"].sort(key=lambda x: -x["media"])
+        detalhe_fc["total"] = linha_fc(list(celulas.values()))
     resultado["forecast_mes"] = {"hoje": hoje.isoformat(), "fim": dt.date(ano, mes, calendar.monthrange(ano, mes)[1]).isoformat(),
-                                 "squads": forecast_mes}
+                                 "squads": forecast_mes, "detalhe": detalhe_fc}
 
     # ---- Sniper: reuniões — M6 (CRN) ----
     colab_lista = next(iter(colaboradores.values()))["_colab"] if colaboradores else []
