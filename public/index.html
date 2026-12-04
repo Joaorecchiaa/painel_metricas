@@ -510,6 +510,19 @@
   table.fct th:first-child, table.fct td:first-child { text-align: left; width: 20%; }
   table.fct tr.hoje td { background: #fff8e1; }
   .fc-hoje { background: #0b0b0f; color: #fff; font-size: 9px; padding: 1px 5px; border-radius: 4px; margin-left: 4px; }
+  table.fct tr.filho.clicavel { cursor: pointer; }
+  table.fct tr.filho.clicavel:hover td { background: #f1f1f5; }
+  table.fct tr.neg td { background: #fff; padding: 8px 12px 12px 40px; text-align: left; }
+  .fc-neg { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 10px; }
+  .fc-neg-grupo { border: 1px solid #eeeef2; border-radius: 8px; padding: 8px 10px; background: #fafafc; }
+  .fc-neg-titulo { font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; margin-bottom: 4px; display: flex; justify-content: space-between; gap: 8px; }
+  .fc-neg-titulo span { font-weight: 400; text-transform: none; letter-spacing: 0; color: var(--muted); }
+  .fc-neg-perdidos .fc-neg-titulo { color: #b91c1c; } .fc-neg-ganhos .fc-neg-titulo { color: #15803d; }
+  .fc-neg-linha { display: flex; gap: 8px; font-size: 11px; padding: 2px 0; align-items: baseline; }
+  .fc-neg-linha a { color: #4b5563; flex: 0 0 auto; }
+  .fc-neg-nome { flex: 1 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .fc-neg-dia { color: var(--muted); flex: 0 0 auto; }
+  .fc-neg-valor { flex: 0 0 auto; text-align: right; min-width: 90px; } .fc-neg-valor i { color: var(--muted); font-style: normal; font-size: 10px; }
   .fc-qtd { color: var(--muted); font-size: 10px; }
   table.fct td.fc-real { color: #15803d; } table.fct td.fc-perda { color: #b91c1c; } table.fct td.fc-media { font-weight: 700; }
   table.fct tr.pai { cursor: pointer; font-weight: 600; }
@@ -1284,8 +1297,31 @@ function fcMostrar(v) {
   document.getElementById("fcBtnCloser").classList.toggle("ativa", v === "closer");
   desenharForecastDetalhe();
 }
+function fcDetalheNeg(id) {
+  const tr = document.getElementById("fcNeg" + id);
+  if (!tr) return;
+  tr.style.display = tr.style.display === "none" ? "" : "none";
+  const seta = document.getElementById("fcSetaN" + id);
+  if (seta) seta.textContent = seta.textContent === "▶" ? "▼" : "▶";
+}
+function fcPainelNegocios(neg) {
+  const m = v => fmtMoeda(v);
+  const esc = t => String(t ?? "").replace(/[&<>"]/g, ch => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[ch]));
+  const grupos = [["p20", "Faixa 20%", 0.2], ["p50", "Faixa 50%", 0.5], ["p70", "Faixa 70%", 0.7], ["perdidos", "Perdidos", null], ["ganhos", "Realizado (ganhos)", null]];
+  const dataBr = iso => iso ? iso.split("-").reverse().slice(0, 2).join("/") : "";
+  return `<div class="fc-neg">` + grupos.map(([k, titulo, peso]) => {
+    const l = (neg && neg[k]) || [];
+    if (!l.length) return "";
+    const soma = l.reduce((a, x) => a + x.valor, 0);
+    const cab = peso ? `${l.length} · pipe ${m(soma)} × ${peso * 100}% = <b>${m(soma * peso)}</b>` : `${l.length} · <b>${m(soma)}</b>`;
+    return `<div class="fc-neg-grupo fc-neg-${k}"><div class="fc-neg-titulo">${titulo} <span>${cab}</span></div>` +
+      l.map(x => `<div class="fc-neg-linha"><a href="${x.url}" target="_blank" rel="noopener" onclick="event.stopPropagation()">#${x.id}</a><span class="fc-neg-nome">${esc(x.titulo)}</span><span class="fc-neg-dia">${dataBr(x.dia)}</span><span class="fc-neg-valor">${m(x.valor)}${peso ? ` <i>→ ${m(x.valor * peso)}</i>` : ""}</span></div>`).join("") + `</div>`;
+  }).join("") + `</div>`;
+}
 function fcAlternar(id) {
-  document.querySelectorAll(`#fcTabela tr[data-pai="${id}"]`).forEach(tr => tr.style.display = tr.style.display === "none" ? "" : "none");
+  const abrir = document.getElementById("fcSeta" + id).textContent === "▶";
+  document.querySelectorAll(`#fcTabela tr.filho[data-pai="${id}"]`).forEach(tr => tr.style.display = abrir ? "" : "none");
+  if (!abrir) document.querySelectorAll(`#fcTabela tr.neg[data-pai="${id}"]`).forEach(tr => tr.style.display = "none");
   const seta = document.getElementById("fcSeta" + id);
   if (seta) seta.textContent = seta.textContent === "▶" ? "▼" : "▶";
 }
@@ -1322,7 +1358,11 @@ function desenharForecastDetalhe() {
   const linhas = (itens, rotulo, filhos, rotFilho) => itens.map((x, n) => {
     const id = fcVisao + n;
     return `<tr class="pai${x.hoje ? " hoje" : ""}" onclick="fcAlternar('${id}')"><td><span class="seta" id="fcSeta${id}">▶</span>${rotulo(x)}</td>${cols(x)}</tr>` +
-      filhos(x).map(f => `<tr class="filho" data-pai="${id}" style="display:none"><td>${rotFilho(f)}</td>${cols(f)}</tr>`).join("");
+      filhos(x).map((f, j) => {
+        const nid = id + "_" + j;
+        return `<tr class="filho clicavel" data-pai="${id}" style="display:none" onclick="fcDetalheNeg('${nid}')"><td><span class="seta" id="fcSetaN${nid}">▶</span>${rotFilho(f)}</td>${cols(f)}</tr>` +
+          `<tr class="neg" id="fcNeg${nid}" data-pai="${id}" style="display:none"><td colspan="10">${fcPainelNegocios(f.negocios)}</td></tr>`;
+      }).join("");
   }).join("");
   const total = `<tr class="total"><td>TOTAL</td>${cols(d.total)}</tr>`;
   const nomeQtd = x => `${x.nome} <span class="fc-qtd">(${x.qtd})</span>`;
