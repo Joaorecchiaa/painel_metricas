@@ -499,6 +499,7 @@
   .fc-grade { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-top: 12px; }
   .fc-grade div { background: #f6f6f8; border-radius: 6px; padding: 7px 9px; }
   .fc-grade b { display: block; font-size: 13px; margin-top: 2px; }
+  .fc-sub { display: block; font-size: 10px; color: var(--muted); margin-top: 2px; }
   /* Closers: vendas do dia */
   .vd-resumo { margin: 4px 0 12px; font-size: 13px; }
   .vd-card { border: 1px solid var(--border); border-radius: 8px; margin-bottom: 12px; overflow: hidden; background: #fff; }
@@ -1267,9 +1268,9 @@ function renderizarForecastMes(fc) {
       <div class="fc-barra"><div class="real" style="width:${wReal}%"></div><div class="prev" style="left:${wReal}%;width:${wPrev}%"></div><div class="fc-meta-marca" style="left:calc(${marca}% - 1px)"></div></div>
       <div class="fc-legenda"><span>■ Realizado ${m(i.realizado_bruto)} (${fmtPctBA(i.pct_atual)})</span><span style="color:#6b7280">■ Previsto ${m(i.media)}</span><span style="color:#b91c1c">| Meta ${m(i.meta_mes)}</span></div>
       <div class="fc-grade">
-        <div><span class="fc-lbl">Faixa 20%</span><b>${m(i.p20)}</b></div>
-        <div><span class="fc-lbl">Faixa 50%</span><b>${m(i.p50)}</b></div>
-        <div><span class="fc-lbl">Faixa 70%</span><b>${m(i.p70)}</b></div>
+        <div><span class="fc-lbl">Faixa 20% (ponderado)</span><b>${m(i.p20_pond)}</b><span class="fc-sub">pipe ${m(i.p20)} × 20%</span></div>
+        <div><span class="fc-lbl">Faixa 50% (ponderado)</span><b>${m(i.p50_pond)}</b><span class="fc-sub">pipe ${m(i.p50)} × 50%</span></div>
+        <div><span class="fc-lbl">Faixa 70% (ponderado)</span><b>${m(i.p70_pond)}</b><span class="fc-sub">pipe ${m(i.p70)} × 70%</span></div>
         <div><span class="fc-lbl">Falta p/ meta</span><b>${m(i.falta_apos_forecast)}</b></div>
       </div>
       <div class="fc-legenda" style="margin-top:8px"><span>Teto (realizado + todo o aberto): ${m(i.teto_bruto)} (${fmtPctBA(i.meta_mes ? i.teto_bruto / i.meta_mes * 100 : 0)} da meta)</span></div>
@@ -1277,7 +1278,7 @@ function renderizarForecastMes(fc) {
   }).join("");
   const [a, mm, d] = (fc.hoje || "").split("-"), [a2, m2, d2] = (fc.fim || "").split("-");
   document.getElementById("forecastObs").textContent =
-    `Previsto = deals abertos com data prevista de fechamento de ${d}/${mm} a ${d2}/${m2}, média ponderada 20/50/70 (F1 e F2). Tudo em valor bruto; a meta é medida com multiplicador, então a comparação com a meta é uma aproximação.`;
+    `Previsto = deals abertos com data prevista de fechamento de ${d}/${mm} a ${d2}/${m2}, cada faixa ponderada: valor do pipe × probabilidade (F1 e F2); a soma das três é o Previsto. Tudo em valor bruto; a meta é medida com multiplicador, então a comparação com a meta é uma aproximação.`;
 }
 
 function fmtMoedaBA(v) {
