@@ -73,6 +73,7 @@ try:
                             t1_mtd_closer as _t1,
                             f1_forecast_faixas as _f1, fr1_reunioes_previstas as _fr1,
                             h1_hierarquia as _h1, f2_forecast_media as _f2,
+                            f3_forecast_perda as _f3, f4_conversao_forecast as _f4,
                             lc1_licenciado as _lc1)
     if _COMMIT_CRN:
         crn.versao = lambda: _COMMIT_CRN                    # carimbo mostra o commit carregado
@@ -1385,6 +1386,111 @@ def xlsx_ganhos(ano_param, mes_param, so_erros=False):
 
 
 
+# ---------- Forecast por dia e por closer (Olympus): F1 + F2 + F3 + F4 da CRN ----------
+_PERDAS_FC_CACHE = {"t": 0.0, "dados": None}
+
+
+def _perdidos_do_forecast():
+    """F3: deals perdidos do filtro de forecast. Busca pesada (filtro inteiro): guarda 10 min em memória."""
+    agora = _time.time()
+    if _PERDAS_FC_CACHE["dados"] is not None and agora - _PERDAS_FC_CACHE["t"] < 600:
+        return _PERDAS_FC_CACHE["dados"]
+    dados = _pd.deals_do_filtro(crn.base.config.filtro("forecast"), "lost")
+    _PERDAS_FC_CACHE.update(t=agora, dados=dados)
+    return dados
+
+
+def montar_forecast_detalhe():
+    hoje = hoje_brt()
+    ano, mes = hoje.year, hoje.month
+    ano, mes, colaboradores, metas, aviso = carregar_mes_com_fallback(ano, mes)
+    users_map = pd_users()
+    ini_mes = dt.date(ano, mes, 1)
+    abertos = [d for d in buscar_forecast_deals() if squad_do_deal(d, colaboradores, users_map) == "mgm"]
+    perdidos = [d for d in _perdidos_do_forecast() if d.get("status") == "lost" and squad_do_deal(d, colaboradores, users_map) == "mgm"]
+    ganhos = _ganhos_por_squad(buscar_deals_ganhos(ano, mes, users_map), colaboradores, users_map).get("mgm", [])
+    por = {}
+    for chave, lista in (("abertos", abertos), ("perdidos", perdidos), ("ganhos", ganhos)):
+        for d in lista:
+            por.setdefault(owner_nome(d, users_map), {"abertos": [], "perdidos": [], "ganhos": []})[chave].append(d)
+
+    def dia_prev(d):
+        return _fuso.data_local(d.get("expected_close_date")) if d.get("expected_close_date") else None
+
+    ANTES = dt.date.min
+    def chave_dia(dia):
+        return ANTES if dia < ini_mes else dia
+
+    def calcula(g, ini, fim):
+        f = _f1.faixas(g["abertos"], ini, fim)
+        perda = _f3.perda(g["perdidos"], ini, fim)
+        real = _m2.bruto([d for d in g["ganhos"] if ini <= (_fuso.data_brasil(d.get("won_time")) or dt.date.max) <= fim])
+        qtd = sum(1 for d in g["abertos"] if (dp := dia_prev(d)) and ini <= dp <= fim and d.get("probability") in (20, 50, 70))
+        total = real + f["em_aberto"] + perda
+        return {"p20": f[20], "p50": f[50], "p70": f[70], "media": _f2.media_ponderada(f), "em_aberto": f["em_aberto"],
+                "realizado": real, "perda": perda, "total_prev": total, "conv": _f4.conversao(real, f["em_aberto"], perda), "qtd": qtd}
+
+    def vazia(r):
+        return not (r["em_aberto"] or r["realizado"] or r["perda"])
+
+    def arred(r):
+        return {k: (round(v, 2) if isinstance(v, float) else v) for k, v in r.items()}
+
+    dias = set()
+    for g in por.values():
+        for d in g["abertos"] + g["perdidos"]:
+            dp = dia_prev(d)
+            if dp:
+                dias.add(chave_dia(dp))
+        for d in g["ganhos"]:
+            dg = _fuso.data_brasil(d.get("won_time"))
+            if dg:
+                dias.add(chave_dia(dg))
+    dias = sorted(dias)
+
+    def janela(k):
+        return (dt.date.min, ini_mes - dt.timedelta(days=1)) if k == ANTES else (k, k)
+
+    def nome_exib(n):
+        c = colaboradores.get(norm(n))
+        return c["nome_exibicao"] if c else (n or "Sem dono")
+
+    todos = {"abertos": [d for g in por.values() for d in g["abertos"]], "perdidos": [d for g in por.values() for d in g["perdidos"]],
+             "ganhos": [d for g in por.values() for d in g["ganhos"]]}
+    lin_dias = []
+    for k in dias:
+        ini, fim = janela(k)
+        r = calcula(todos, ini, fim)
+        if vazia(r):
+            continue
+        filhos = []
+        for n, g in por.items():
+            rc = calcula(g, ini, fim)
+            if not vazia(rc):
+                filhos.append({"nome": nome_exib(n), **arred(rc)})
+        filhos.sort(key=lambda x: -x["total_prev"])
+        lin_dias.append({"dia": "antes" if k == ANTES else k.isoformat(), "hoje": k == hoje, **arred(r), "closers": filhos})
+    lin_closers = []
+    for n, g in por.items():
+        r = calcula(g, dt.date.min, dt.date.max)
+        if vazia(r):
+            continue
+        filhos = []
+        for k in dias:
+            ini, fim = janela(k)
+            rc = calcula(g, ini, fim)
+            if not vazia(rc):
+                filhos.append({"dia": "antes" if k == ANTES else k.isoformat(), "hoje": k == hoje, **arred(rc)})
+        lin_closers.append({"nome": nome_exib(n), **arred(r), "dias": filhos})
+    lin_closers.sort(key=lambda x: -x["total_prev"])
+    return {"forecast_detalhe": {
+        "hoje": hoje.isoformat(), "inicio_mes": ini_mes.isoformat(), "dias": lin_dias, "closers": lin_closers,
+        "total": arred(calcula(todos, dt.date.min, dt.date.max)),
+        "carimbo": {"crn_versao": crn.versao(), "regra": "F1 + F2 + F3 + F4 (CRN)", "valor": "bruto",
+                    "atualizado": _fuso.agora_brasil().strftime("%d/%m/%Y %H:%M")}}}
+
+
+
 def montar_atingimento_historico(ano, mes, dia_inicio, dia_fim):
     """Só cálculo (não vai pro painel) — reconstrói o Atingimento (%) de cada dia,
     olhando só os negócios que já estavam ganhos até aquela data (won_time <= dia).
@@ -2149,52 +2255,8 @@ def montar_painel(ano_param=None, mes_param=None, papel=None):
             item["falta_apos_forecast"] = max(0.0, item["meta_mes"] - item["projecao_bruto"])
             for k in list(item):
                 item[k] = round(item[k], 2)
-    # Forecast por dia e por closer (Olympus): mesma F1/F2 do card, quebrada por data prevista × dono do deal
-    detalhe_fc = {"dias": [], "closers": []}
-    if e_mes_atual:
-        por_closer_fc = {}
-        for d in por_squad_fc.get("mgm", []):
-            nome_c = owner_nome(d, users_map)
-            por_closer_fc.setdefault(nome_c, []).append(d)
-        celulas = {}      # (closer, dia) → faixas ponderadas
-        for nome_c, lista in por_closer_fc.items():
-            dias_c = sorted({_fuso.data_local(d.get("expected_close_date")) for d in lista if d.get("expected_close_date")})
-            for dia in dias_c:
-                if dia is None or not (hoje <= dia <= fim_do_mes):
-                    continue
-                f = _f1.faixas(lista, dia, dia)
-                if not f["em_aberto"]:
-                    continue
-                celulas[(nome_c, dia)] = {"p20": f[20], "p50": f[50], "p70": f[70], "em_aberto": f["em_aberto"], "media": _f2.media_ponderada(f)}
-
-        def linha_fc(cels):
-            r = {"p20": 0.0, "p50": 0.0, "p70": 0.0, "em_aberto": 0.0, "media": 0.0}
-            for c_ in cels:
-                for k in r:
-                    r[k] += c_[k]
-            r.update({"p20_pond": r["p20"] * 0.2, "p50_pond": r["p50"] * 0.5, "p70_pond": r["p70"] * 0.7})
-            return {k: round(v, 2) for k, v in r.items()}
-
-        def nome_exib(n):
-            c = colaboradores.get(norm(n))
-            return c["nome_exibicao"] if c else (n or "Sem dono")
-
-        dias_todos = sorted({dia for (_, dia) in celulas})
-        for dia in dias_todos:
-            itens = [(n, c_) for (n, dd), c_ in celulas.items() if dd == dia]
-            detalhe_fc["dias"].append({"dia": dia.isoformat(), **linha_fc([c_ for _, c_ in itens]),
-                                       "closers": sorted([{"nome": nome_exib(n), **linha_fc([c_])} for n, c_ in itens],
-                                                         key=lambda x: -x["media"])})
-        for n in por_closer_fc:
-            itens = [(dd, c_) for (nn, dd), c_ in celulas.items() if nn == n]
-            if not itens:
-                continue
-            detalhe_fc["closers"].append({"nome": nome_exib(n), **linha_fc([c_ for _, c_ in itens]),
-                                          "dias": [{"dia": dd.isoformat(), **linha_fc([c_])} for dd, c_ in sorted(itens, key=lambda x: x[0])]})
-        detalhe_fc["closers"].sort(key=lambda x: -x["media"])
-        detalhe_fc["total"] = linha_fc(list(celulas.values()))
     resultado["forecast_mes"] = {"hoje": hoje.isoformat(), "fim": dt.date(ano, mes, calendar.monthrange(ano, mes)[1]).isoformat(),
-                                 "squads": forecast_mes, "detalhe": detalhe_fc}
+                                 "squads": forecast_mes}
 
     # ---- Sniper: reuniões — M6 (CRN) ----
     colab_lista = next(iter(colaboradores.values()))["_colab"] if colaboradores else []
@@ -2525,7 +2587,7 @@ class handler(BaseHTTPRequestHandler):
                 negado = (401, "Login necessário.")
             elif rota in ("metas_ba", "historico_mql_ganhos", "atingimento_historico") and papel_sessao != "admin":
                 negado = (403, "Sem acesso a esta aba.")
-            elif rota in ("closers", "perdidos_reunioes", "ganhos", "ganhos_xlsx") and papel_sessao not in ("admin", "olympus"):
+            elif rota in ("closers", "perdidos_reunioes", "ganhos", "ganhos_xlsx", "forecast_detalhe") and papel_sessao not in ("admin", "olympus"):
                 negado = (403, "Sem acesso a esta aba.")
             if negado:
                 body = json.dumps({"erro": negado[1], "login_necessario": negado[0] == 401}, ensure_ascii=False).encode("utf-8")
@@ -2587,6 +2649,15 @@ class handler(BaseHTTPRequestHandler):
                 self.send_header("Access-Control-Allow-Origin", "*")
                 self.end_headers()
                 self.wfile.write(dados)
+                return
+
+            if rota == "forecast_detalhe":
+                body = json.dumps(montar_forecast_detalhe(), ensure_ascii=False).encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json; charset=utf-8")
+                self.send_header("Access-Control-Allow-Origin", "*")
+                self.end_headers()
+                self.wfile.write(body)
                 return
 
             if rota == "closers":
