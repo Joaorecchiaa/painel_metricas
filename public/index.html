@@ -69,7 +69,7 @@
   .aba-btn.ativa { color: var(--ink); border-bottom-color: #0b0b0f; }
   .aba-btn:hover { color: var(--ink); }
   body.sem-login nav.abas, body.sem-login #paginaMetricas, body.sem-login #paginaProdutos, body.sem-login #paginaPerdidos,
-  body.sem-login #paginaClosers, body.sem-login #paginaGanhos, body.sem-login #paginaMetasBA { display: none !important; }
+  body.sem-login #blocoForecast, body.sem-login #paginaClosers, body.sem-login #paginaGanhos, body.sem-login #paginaMetasBA { display: none !important; }
   .sub { color: rgba(255,255,255,0.55); font-size: 10px; margin-top: 2px; letter-spacing: 0.03em; text-transform: uppercase; }
   .badge-dias-uteis {
     font-size: 11px;
@@ -484,6 +484,21 @@
   }
   .auditoria-etapa-titulo .qtd { color: var(--bad); font-weight: 500; font-size: 11px; }
 
+  /* Forecast do mês */
+  .fc-wrap { display: grid; grid-template-columns: repeat(auto-fit, minmax(420px, 1fr)); gap: 12px; margin: 4px 0 18px; }
+  .fc-card { background: #fff; border: 1px solid var(--line, #e5e5ea); border-radius: 10px; padding: 14px 16px; }
+  .fc-topo { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+  .fc-squad { font-size: 12px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; }
+  .fc-big { font-size: 26px; font-weight: 700; line-height: 1.1; }
+  .fc-lbl { font-size: 10px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+  .fc-barra { position: relative; height: 14px; background: #eeeef2; border-radius: 7px; margin: 12px 0 6px; overflow: hidden; }
+  .fc-barra .real { position: absolute; left: 0; top: 0; bottom: 0; background: #0b0b0f; }
+  .fc-barra .prev { position: absolute; top: 0; bottom: 0; background: #9ca3af; }
+  .fc-meta-marca { position: absolute; top: -2px; bottom: -2px; width: 2px; background: #b91c1c; }
+  .fc-legenda { display: flex; gap: 14px; font-size: 10px; color: var(--muted); flex-wrap: wrap; }
+  .fc-grade { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-top: 12px; }
+  .fc-grade div { background: #f6f6f8; border-radius: 6px; padding: 7px 9px; }
+  .fc-grade b { display: block; font-size: 13px; margin-top: 2px; }
   /* Closers: vendas do dia */
   .vd-resumo { margin: 4px 0 12px; font-size: 13px; }
   .vd-card { border: 1px solid var(--border); border-radius: 8px; margin-bottom: 12px; overflow: hidden; background: #fff; }
@@ -569,6 +584,11 @@
 </nav>
 
 <div id="paginaMetricas">
+  <div id="blocoForecast" style="display:none;">
+    <h2 class="titulo-tabela">FORECAST DO MÊS</h2>
+    <div id="forecastCards" class="fc-wrap"></div>
+    <div id="forecastObs" style="font-size:11px; color:var(--muted); margin:-8px 0 14px;"></div>
+  </div>
   <div id="blocoOlympus">
   <h2 class="titulo-tabela">OLYMPUS</h2>
   <div class="tabela-wrap">
@@ -1227,6 +1247,39 @@ function renderizarClosers(c) {
     `CRN ${k.crn_versao} · Eixo: ${k.eixo} · Valor: ${k.valor} · Recorte: ${k.recorte} · Atualizado: ${k.atualizado}`;
 }
 
+function renderizarForecastMes(fc) {
+  const bloco = document.getElementById("blocoForecast");
+  const sq = (fc && fc.squads) || {};
+  const nomes = Object.keys(sq);
+  if (!nomes.length) { bloco.style.display = "none"; return; }
+  bloco.style.display = "";
+  const m = v => fmtMoeda(v);
+  const cor = v => v >= 100 ? "#15803d" : v >= 80 ? "#b45309" : "#b91c1c";
+  document.getElementById("forecastCards").innerHTML = nomes.map(n => {
+    const i = sq[n];
+    const escala = Math.max(i.meta_mes, i.projecao_bruto, 1);
+    const wReal = Math.min(100, i.realizado_bruto / escala * 100);
+    const wPrev = Math.min(100 - wReal, i.media / escala * 100);
+    const marca = Math.min(100, i.meta_mes / escala * 100);
+    return `<div class="fc-card">
+      <div class="fc-topo"><span class="fc-squad">${n}</span><span class="fc-lbl">Projeção ÷ meta</span></div>
+      <div class="fc-topo"><span class="fc-big">${m(i.projecao_bruto)}</span><span class="fc-big" style="color:${cor(i.pct_projecao)}">${fmtPctBA(i.pct_projecao)}</span></div>
+      <div class="fc-barra"><div class="real" style="width:${wReal}%"></div><div class="prev" style="left:${wReal}%;width:${wPrev}%"></div><div class="fc-meta-marca" style="left:calc(${marca}% - 1px)"></div></div>
+      <div class="fc-legenda"><span>■ Realizado ${m(i.realizado_bruto)} (${fmtPctBA(i.pct_atual)})</span><span style="color:#6b7280">■ Previsto ${m(i.media)}</span><span style="color:#b91c1c">| Meta ${m(i.meta_mes)}</span></div>
+      <div class="fc-grade">
+        <div><span class="fc-lbl">Faixa 20%</span><b>${m(i.p20)}</b></div>
+        <div><span class="fc-lbl">Faixa 50%</span><b>${m(i.p50)}</b></div>
+        <div><span class="fc-lbl">Faixa 70%</span><b>${m(i.p70)}</b></div>
+        <div><span class="fc-lbl">Falta p/ meta</span><b>${m(i.falta_apos_forecast)}</b></div>
+      </div>
+      <div class="fc-legenda" style="margin-top:8px"><span>Teto (realizado + todo o aberto): ${m(i.teto_bruto)} (${fmtPctBA(i.meta_mes ? i.teto_bruto / i.meta_mes * 100 : 0)} da meta)</span></div>
+    </div>`;
+  }).join("");
+  const [a, mm, d] = (fc.hoje || "").split("-"), [a2, m2, d2] = (fc.fim || "").split("-");
+  document.getElementById("forecastObs").textContent =
+    `Previsto = deals abertos com data prevista de fechamento de ${d}/${mm} a ${d2}/${m2}, média ponderada 20/50/70 (F1 e F2). Tudo em valor bruto; a meta é medida com multiplicador, então a comparação com a meta é uma aproximação.`;
+}
+
 function fmtMoedaBA(v) {
   return (v ?? 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL", maximumFractionDigits: 0 });
 }
@@ -1628,6 +1681,7 @@ async function atualizar() {
     mesPassadoRotuloAtual = data.mes_passado_rotulo || "";
     document.getElementById("secaoProdutos").style.display = mesAtualSelecionado ? "" : "none";
 
+    renderizarForecastMes(mesAtualSelecionado ? data.forecast_mes : null);
     const previstoHojeDet = data.previsto_hoje_detalhes || {};
     ["Olympus", "Total"].forEach(s => {
       if (data.squads[s]) data.squads[s]._previsto_hoje_buckets = previstoHojeDet[s] || null;
