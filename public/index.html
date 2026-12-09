@@ -69,7 +69,7 @@
   .aba-btn.ativa { color: var(--ink); border-bottom-color: #0b0b0f; }
   .aba-btn:hover { color: var(--ink); }
   body.sem-login nav.abas, body.sem-login #paginaMetricas, body.sem-login #paginaProdutos, body.sem-login #paginaPerdidos,
-  body.sem-login #blocoForecast, body.sem-login #paginaClosers, body.sem-login #paginaGanhos, body.sem-login #paginaMetasBA { display: none !important; }
+  body.sem-login #paginaForecast, body.sem-login #paginaClosers, body.sem-login #paginaGanhos, body.sem-login #paginaMetasBA { display: none !important; }
   .sub { color: rgba(255,255,255,0.55); font-size: 10px; margin-top: 2px; letter-spacing: 0.03em; text-transform: uppercase; }
   .badge-dias-uteis {
     font-size: 11px;
@@ -613,25 +613,10 @@
   <button class="aba-btn" id="btnAbaMetasBA" onclick="mostrarPagina('metasba')">Metas BA</button>
   <button class="aba-btn" id="btnAbaClosers" onclick="mostrarPagina('closers')">Closers</button>
   <button class="aba-btn" id="btnAbaGanhos" onclick="mostrarPagina('ganhos')">Ganhos</button>
+  <button class="aba-btn" id="btnAbaForecast" onclick="mostrarPagina('forecast')">Forecast</button>
 </nav>
 
 <div id="paginaMetricas">
-  <div id="blocoForecast" style="display:none;">
-    <h2 class="titulo-tabela">FORECAST DO MÊS</h2>
-    <div id="forecastCards" class="fc-wrap"></div>
-    <div id="forecastObs" style="font-size:11px; color:var(--muted); margin:-8px 0 14px;"></div>
-    <div id="forecastDetalhe" class="fc-det">
-      <div class="fc-det-topo">
-        <span class="fc-lbl">Forecast quebrado</span>
-        <button class="fc-det-btn ativa" id="fcBtnDia" onclick="fcMostrar('dia')">Por dia</button>
-        <button class="fc-det-btn" id="fcBtnCloser" onclick="fcMostrar('closer')">Por closer</button>
-      </div>
-      <div id="fcMsg" class="status-vazio" style="padding:10px 0; display:none;"></div>
-      <div class="tabela-wrap"><table class="fct" id="fcTabela"></table></div>
-      <div id="fcCarimbo" style="font-size:11px; color:var(--muted); margin-top:4px;"></div>
-      <div style="font-size:11px; color:var(--muted); margin-top:2px;">Colunas 20/50/70 = valor do pipe aberto por probabilidade; Média prev. = ponderada (pipe × probabilidade); Total prev. = em aberto + realizado + perda; % Conv. = realizado ÷ total prev. Inclui datas já vencidas.</div>
-    </div>
-  </div>
   <div id="blocoOlympus">
   <h2 class="titulo-tabela">OLYMPUS</h2>
   <div class="tabela-wrap">
@@ -718,6 +703,26 @@
         <div id="cardsPerdidosValidadasFunil" class="perdidos-funis"></div>
         <div id="carimboPerdidosValidadas" style="font-size:11px; color:var(--muted); margin-top:10px;"></div>
       </div>
+    </div>
+  </div>
+</div>
+
+<div id="paginaForecast" style="display:none;">
+  <div id="forecastAviso" class="status-vazio" style="padding:20px 0; display:none;">O forecast só existe para o mês atual (é a foto do pipeline aberto de hoje). Selecione o mês atual no filtro.</div>
+  <div id="blocoForecast" style="display:none;">
+    <h2 class="titulo-tabela">FORECAST DO MÊS</h2>
+    <div id="forecastCards" class="fc-wrap"></div>
+    <div id="forecastObs" style="font-size:11px; color:var(--muted); margin:-8px 0 14px;"></div>
+    <div id="forecastDetalhe" class="fc-det">
+      <div class="fc-det-topo">
+        <span class="fc-lbl">Forecast quebrado</span>
+        <button class="fc-det-btn ativa" id="fcBtnDia" onclick="fcMostrar('dia')">Por dia</button>
+        <button class="fc-det-btn" id="fcBtnCloser" onclick="fcMostrar('closer')">Por closer</button>
+      </div>
+      <div id="fcMsg" class="status-vazio" style="padding:10px 0; display:none;"></div>
+      <div class="tabela-wrap"><table class="fct" id="fcTabela"></table></div>
+      <div id="fcCarimbo" style="font-size:11px; color:var(--muted); margin-top:4px;"></div>
+      <div style="font-size:11px; color:var(--muted); margin-top:2px;">Colunas 20/50/70 = valor do pipe aberto por probabilidade; Média prev. = ponderada (pipe × probabilidade); Total prev. = em aberto + realizado + perda; % Conv. = realizado ÷ total prev. Inclui datas já vencidas.</div>
     </div>
   </div>
 </div>
@@ -813,6 +818,7 @@ function aplicarPapelNaUI() {
   mostra("btnAbaMetasBA", admin);
   mostra("btnAbaClosers", admin || oly);
   mostra("btnAbaGanhos", admin || oly);
+  mostra("btnAbaForecast", admin || oly);
   mostra("btnSubPerdValidadas", admin || oly);
   mostra("blocoOlympus", admin || oly);
   mostra("blocoSniper", admin || sni);
@@ -1130,6 +1136,9 @@ function mostrarPagina(pagina) {
   document.getElementById("btnAbaClosers").classList.toggle("ativa", pagina === "closers");
   document.getElementById("paginaGanhos").style.display = pagina === "ganhos" ? "" : "none";
   document.getElementById("btnAbaGanhos").classList.toggle("ativa", pagina === "ganhos");
+  document.getElementById("paginaForecast").style.display = pagina === "forecast" ? "" : "none";
+  document.getElementById("btnAbaForecast").classList.toggle("ativa", pagina === "forecast");
+  if (pagina === "forecast") carregarForecastDetalhe();
   if (pagina === "closers" && !closersCarregado) carregarClosers();
   if (pagina === "ganhos" && !ganhosCarregado) carregarGanhos();
   if (pagina === "metasba" && !metasBaCarregada) {
@@ -1376,9 +1385,9 @@ function renderizarForecastMes(fc) {
   const bloco = document.getElementById("blocoForecast");
   const sq = (fc && fc.squads) || {};
   const nomes = Object.keys(sq);
+  document.getElementById("forecastAviso").style.display = nomes.length ? "none" : "";
   if (!nomes.length) { bloco.style.display = "none"; return; }
   bloco.style.display = "";
-  carregarForecastDetalhe();
   const m = v => fmtMoeda(v);
   const cor = v => v >= 100 ? "#15803d" : v >= 80 ? "#b45309" : "#b91c1c";
   document.getElementById("forecastCards").innerHTML = nomes.map(n => {
