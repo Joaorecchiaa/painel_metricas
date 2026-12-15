@@ -74,6 +74,7 @@ try:
                             f1_forecast_faixas as _f1, fr1_reunioes_previstas as _fr1,
                             h1_hierarquia as _h1, f2_forecast_media as _f2,
                             f3_forecast_perda as _f3, f4_conversao_forecast as _f4,
+                            ws1_workshop as _ws1,
                             lc1_licenciado as _lc1)
     if _COMMIT_CRN:
         crn.versao = lambda: _COMMIT_CRN                    # carimbo mostra o commit carregado
@@ -1261,6 +1262,31 @@ def _turma_do_deal(d):
     return " ; ".join(t for t in (texto(x) for x in itens) if t)
 
 
+@functools.lru_cache(maxsize=8)
+def _opcoes_do_campo(chave):
+    try:
+        return _pd.opcoes_campo(chave)
+    except Exception:
+        return {}
+
+
+def _nome_produto_do_deal(d):
+    """Campo 'Nome produto' (cai no 'Produto' se vazio). Se o campo for de lista, mostra o nome da opção."""
+    for chave in (CF_NOME_PRODUTO, CF_PRODUTO):
+        v = cf_valor(d, chave)
+        if isinstance(v, dict):
+            v = v.get("label") or v.get("value")
+        if v in (None, "", [], {}):
+            continue
+        if isinstance(v, list):
+            v = ", ".join(str(x.get("label") if isinstance(x, dict) else x) for x in v)
+        ops = _opcoes_do_campo(chave)
+        partes = [ops.get(x.strip(), x.strip()) for x in str(v).split(",") if x.strip()]
+        if partes:
+            return " ; ".join(partes)
+    return ""
+
+
 def _erro_turma(turma):
     """None = turma ok. Erro se vazia ou se o nome da turma tem ASSÍNCRONA."""
     if not turma.strip():
@@ -1280,6 +1306,7 @@ def montar_ganhos(ano_param, mes_param, so_erros=False):
     validos = buscar_deals_ganhos(ano, mes, users_map)
     colab_lista = next(iter(colaboradores.values()))["_colab"] if colaboradores else []
     por = _m1.ganhos_por_closer(validos, colab_lista, _funis_cached(), users_map)
+    ids_workshop = _ws1.ganhos_workshop(validos)   # WS1 (CRN): utm_campaign com workshop / sala / WPC (+ parcela irmã)
     closers, linhas_plano = [], []
     for nome, c in colaboradores.items():
         if c["subarea"] != "mgm":
@@ -1296,17 +1323,19 @@ def montar_ganhos(ano_param, mes_param, so_erros=False):
                           "titulo": d.get("title") or f"Negócio {d.get('id')}",
                           "data": ganho.strftime("%d/%m/%Y %H:%M") if ganho else "",
                           "turma": turma, "erro_turma": erro,
+                          "produto": _nome_produto_do_deal(d), "workshop": d.get("id") in ids_workshop,
                           "bruto": round(_m2.bruto([d]), 2), "multi": round(_m2.multiplicador([d]), 2)})
         if not itens:
             continue
-        closers.append({"nome": c["nome_exibicao"], "qtd": len(itens), "erros": sum(1 for i in itens if i["erro_turma"]),
+        closers.append({"nome": c["nome_exibicao"], "qtd": len(itens), "erros": sum(1 for i in itens if i["erro_turma"]), "workshop": sum(1 for i in itens if i["workshop"]),
                         "bruto": round(sum(i["bruto"] for i in itens), 2), "multi": round(sum(i["multi"] for i in itens), 2),
                         "vendas": itens})
     closers.sort(key=lambda r: -r["multi"])
     for c in closers:
         for i in c["vendas"]:
-            linhas_plano.append([c["nome"], i["id"], i["titulo"], i["data"], i["turma"], i["erro_turma"] or "OK", i["bruto"], i["multi"]])
+            linhas_plano.append([c["nome"], i["id"], i["titulo"], i["data"], i["produto"], "SIM" if i["workshop"] else "NÃO", i["turma"], i["erro_turma"] or "OK", i["bruto"], i["multi"]])
     tot = {"qtd": sum(c["qtd"] for c in closers), "erros": sum(c["erros"] for c in closers),
+           "workshop": sum(1 for c in closers for i in c["vendas"] if i["workshop"]),
            "bruto": round(sum(c["bruto"] for c in closers), 2), "multi": round(sum(c["multi"] for c in closers), 2)}
     return {"ganhos": {"mes": mes, "ano": ano, "aviso": aviso, "closers": closers, "total": tot, "so_erros": so_erros,
                        "carimbo": {"crn_versao": crn.versao(), "eixo": "data de ganho", "valor": "bruto e c/ multiplicador",
@@ -1379,8 +1408,8 @@ def xlsx_ganhos(ano_param, mes_param, so_erros=False):
     g = r["ganhos"]
     resumo = [[c["nome"], c["qtd"], c["erros"], c["bruto"], c["multi"]] for c in g["closers"]]
     resumo.append(["TOTAL OLYMPUS", g["total"]["qtd"], g["total"]["erros"], g["total"]["bruto"], g["total"]["multi"]])
-    abas = [("Ganhos", ["Closer", "ID", "Negócio", "Data do ganho", "Turma Genera", "Situação da turma", "Bruto", "C/ multiplicador"],
-             r["_linhas"], [24, 10, 48, 18, 34, 18, 16, 18]),
+    abas = [("Ganhos", ["Closer", "ID", "Negócio", "Data do ganho", "Nome do produto", "Workshop", "Turma Genera", "Situação da turma", "Bruto", "C/ multiplicador"],
+             r["_linhas"], [24, 10, 48, 18, 34, 11, 34, 18, 16, 18]),
             ("Resumo por closer", ["Closer", "Vendas", "Erros de turma", "Bruto", "C/ multiplicador"], resumo, [26, 10, 16, 16, 18])]
     return gerar_xlsx(abas), f"ganhos_olympus_{g['ano']}-{g['mes']:02d}{'_erros_turma' if so_erros else ''}.xlsx"
 
