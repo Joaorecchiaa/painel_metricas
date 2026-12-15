@@ -554,6 +554,8 @@
   table.vd tr:last-child td { border-bottom: none; }
   table.vd .c-hora { width: 80px; }
   #ganhosLista table.vd .c-hora { width: 125px; white-space: nowrap; }
+  #ganhosLista table.vd .c-prod { width: 15%; }
+  #ganhosLista table.vd .c-ws { width: 82px; text-align: center; }
   table.vd .c-val { width: 150px; text-align: right; }
   table.vd td.c-neg { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   table.vd td.c-neg a { margin-right: 8px; }
@@ -1202,6 +1204,7 @@ function renderizarGanhos(g) {
   const t = g.total;
   document.getElementById("ganhosResumo").innerHTML =
     `<strong>${t.qtd} ${t.qtd === 1 ? "venda" : "vendas"}</strong> · <span class="vd-lbl">Bruto</span><strong>${m(t.bruto)}</strong> · <span class="vd-lbl">C/ multiplicador</span><strong>${m(t.multi)}</strong> · ` +
+    `<span class="vd-lbl">Workshop</span><strong>${t.workshop ?? 0}</strong> · ` +
     `<span class="vd-lbl">Erros de turma</span><strong style="color:${t.erros ? "#b91c1c" : "inherit"}">${t.erros}</strong>`;
   if (!g.closers.length) {
     document.getElementById("ganhosLista").innerHTML = `<div class="status-vazio" style="padding:12px 0;">${g.so_erros ? "Nenhuma venda com erro de turma." : "Nenhuma venda no período."}</div>`;
@@ -1217,14 +1220,14 @@ function renderizarGanhos(g) {
           <span class="vd-tot"><span class="vd-lbl">C/ mult.</span>${m(c.multi)}</span>
         </summary>
         <table class="vd">
-          <thead><tr><th class="c-hora">Data</th><th>Negócio</th><th>Turma Genera</th><th>Situação</th><th class="c-val">Bruto</th><th class="c-val">C/ multiplicador</th></tr></thead>
-          <tbody>${c.vendas.map(v => `<tr><td class="c-hora">${v.data}</td><td class="c-neg"><a href="${v.url}" target="_blank" rel="noopener">#${v.id}</a>${esc(v.titulo)}</td><td>${esc(v.turma) || "—"}</td><td>${v.erro_turma ? `<span class="pill pill-vermelho" style="background:#fee2e2;color:#b91c1c;">${esc(v.erro_turma)}</span>` : "OK"}</td><td class="c-val">${m(v.bruto)}</td><td class="c-val">${m(v.multi)}</td></tr>`).join("")}</tbody>
+          <thead><tr><th class="c-hora">Data</th><th>Negócio</th><th class="c-prod">Nome do produto</th><th class="c-ws">Workshop</th><th>Turma Genera</th><th>Situação</th><th class="c-val">Bruto</th><th class="c-val">C/ multiplicador</th></tr></thead>
+          <tbody>${c.vendas.map(v => `<tr><td class="c-hora">${v.data}</td><td class="c-neg"><a href="${v.url}" target="_blank" rel="noopener">#${v.id}</a>${esc(v.titulo)}</td><td class="c-prod">${esc(v.produto) || "—"}</td><td class="c-ws">${v.workshop ? '<b style="color:#15803d">SIM</b>' : "NÃO"}</td><td>${esc(v.turma) || "—"}</td><td>${v.erro_turma ? `<span class="pill pill-vermelho" style="background:#fee2e2;color:#b91c1c;">${esc(v.erro_turma)}</span>` : "OK"}</td><td class="c-val">${m(v.bruto)}</td><td class="c-val">${m(v.multi)}</td></tr>`).join("")}</tbody>
         </table>
       </details>`).join("");
   }
   const k = g.carimbo;
   document.getElementById("ganhosCarimbo").textContent =
-    `CRN ${k.crn_versao} · Eixo: ${k.eixo} · Valor: ${k.valor} · Recorte: ${k.recorte} · Erro de turma: campo vazio ou com "assíncrona" · Atualizado: ${k.atualizado}` + (g.aviso ? " ⚠ " + g.aviso : "");
+    `CRN ${k.crn_versao} · Eixo: ${k.eixo} · Valor: ${k.valor} · Recorte: ${k.recorte} · Erro de turma: campo vazio ou com "assíncrona" · Workshop: utm_campaign com workshop, sala ou WPC (WS1) · Atualizado: ${k.atualizado}` + (g.aviso ? " ⚠ " + g.aviso : "");
 }
 
 let closersCarregado = false;
