@@ -933,8 +933,8 @@ def _universo_leads_ld1():
     agora = _time.time()
     if _LEADS_FILTRO_CACHE["dados"] is not None and agora - _LEADS_FILTRO_CACHE["t"] < 600:
         return _LEADS_FILTRO_CACHE["dados"]
-    from crn.base.config import config as _cfg
-    dados = _pd.deals_do_filtro(_cfg()["filtros"]["leads"])
+    from crn.base.config import filtro as _filtro
+    dados = _pd.deals_do_filtro(_filtro("leads"))
     _LEADS_FILTRO_CACHE.update(t=agora, dados=dados)
     return dados
 
