@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>Métricas Comerciais - 2026</title>
+<title>Métricas Comerciais</title>
 <style>
   :root {
     --bg: #ffffff;
@@ -575,7 +575,7 @@
 <header>
   <div class="header-esquerda">
     <div>
-      <h1>Métricas Comerciais - 2026</h1>
+      <h1 id="tituloPainel">Métricas Comerciais</h1>
       <div class="sub">Board Academy</div>
     </div>
     <div class="badge-dias-uteis" id="badgeDiasUteis">—</div>
@@ -1126,6 +1126,13 @@ function renderizarPerdidos(analise) {
       </div>`;
   }).join("");
 }
+
+(function () {
+  const ano = new Date().getFullYear();
+  const h1 = document.getElementById("tituloPainel");
+  if (h1) h1.textContent = "Métricas Comerciais - " + ano;
+  document.title = "Métricas Comerciais - " + ano;
+})();
 
 function mostrarPagina(pagina) {
   document.getElementById("paginaMetricas").style.display = pagina === "metricas" ? "" : "none";
