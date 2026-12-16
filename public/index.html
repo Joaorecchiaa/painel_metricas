@@ -69,7 +69,7 @@
   .aba-btn.ativa { color: var(--ink); border-bottom-color: #0b0b0f; }
   .aba-btn:hover { color: var(--ink); }
   body.sem-login nav.abas, body.sem-login #paginaMetricas, body.sem-login #paginaProdutos, body.sem-login #paginaPerdidos,
-  body.sem-login #paginaForecast, body.sem-login #paginaClosers, body.sem-login #paginaGanhos, body.sem-login #paginaMetasBA { display: none !important; }
+  body.sem-login #paginaForecast, body.sem-login #paginaClosers, body.sem-login #paginaGanhos, body.sem-login #paginaTaxas { display: none !important; }
   .sub { color: rgba(255,255,255,0.55); font-size: 10px; margin-top: 2px; letter-spacing: 0.03em; text-transform: uppercase; }
   .badge-dias-uteis {
     font-size: 11px;
@@ -525,6 +525,7 @@
   .fc-neg-nome { flex: 1 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .fc-neg-dia { color: var(--muted); flex: 0 0 auto; }
   .fc-neg-valor { flex: 0 0 auto; text-align: right; min-width: 90px; } .fc-neg-valor i { color: var(--muted); font-style: normal; font-size: 10px; }
+  #taxasCv2 th, #taxasCv2 td { text-align: right; } #taxasCv2 th:first-child, #taxasCv2 td:first-child, #taxasCv2 th:nth-child(2), #taxasCv2 td:nth-child(2) { text-align: left; }
   .fc-qtd { color: var(--muted); font-size: 10px; }
   table.fct td.fc-real { color: #15803d; } table.fct td.fc-perda { color: #b91c1c; } table.fct td.fc-media { font-weight: 700; }
   table.fct tr.pai { cursor: pointer; font-weight: 600; }
@@ -617,7 +618,7 @@
   <button class="aba-btn" id="btnAbaGanhos" onclick="mostrarPagina('ganhos')">Ganhos</button>
   <button class="aba-btn" id="btnAbaPerdidos" onclick="mostrarPagina('perdidos')">Perdidos</button>
   <button class="aba-btn" id="btnAbaProdutos" onclick="mostrarPagina('produtos')">Produtos</button>
-  <button class="aba-btn" id="btnAbaMetasBA" onclick="mostrarPagina('metasba')">Metas BA</button>
+  <button class="aba-btn" id="btnAbaTaxas" onclick="mostrarPagina('taxas')">Taxas</button>
 </nav>
 
 <div id="paginaMetricas">
@@ -761,32 +762,33 @@
   </div>
 </div>
 
-<div id="paginaMetasBA" style="display:none;">
+<div id="paginaTaxas" style="display:none;">
   <div class="filtro-perdidos">
-    <span class="sub" style="color:var(--muted);">4 funis: Sniper + Elite + Olympus + Navigator</span>
-    <button id="btnAtualizarMetasBA" onclick="carregarMetasBA(true)">Atualizar</button>
+    <span class="sub" style="color:var(--muted);">Só Sniper e Olympus · metas pelas planilhas Colab e Metas (CRN) · leads, MQL, receita, reuniões e conversão por closer</span>
+    <button id="btnAtualizarTaxas" onclick="carregarTaxas()">Atualizar</button>
   </div>
-  <div id="metasBaCarregando" class="status-vazio" style="padding:20px 0;">Clique em "Metas BA" pra carregar (consulta pesada — só busca quando você abre a aba)</div>
-  <div id="metasBaConteudo" style="display:none;">
+  <div id="taxasCarregando" class="status-vazio" style="padding:20px 0;">Clique em "Taxas" pra carregar (consulta pesada — só busca quando você abre a aba)</div>
+  <div id="taxasConteudo" style="display:none;">
+    <div id="taxasAviso" style="font-size:12px; color:#b45309; margin-bottom:6px;"></div>
 
     <h2 class="titulo-tabela titulo-ba-destaque">QUANTO ESTAMOS DA META</h2>
-    <div id="metaCardsPrincipais" class="perdidos-resumo"></div>
-    <div id="metaMqlPorProduto" class="bloco-ba" style="margin-top:12px;"></div>
-    <div id="geralLeadsPorProduto" class="bloco-ba" style="margin-top:12px;"></div>
-    <div id="metaGanhosPorProduto" class="bloco-ba" style="margin-top:12px;"></div>
-    <div id="metaTaxas" class="perdidos-resumo" style="margin-top:12px;"></div>
-    <div id="metaGargalo" class="perdidos-bloqueado" style="text-align:left; margin-top:12px;"></div>
+    <div id="taxasCards" class="perdidos-resumo"></div>
+    <div id="taxasAlerta" class="perdidos-bloqueado" style="text-align:left; margin-top:12px;"></div>
+    <div id="taxasMqlProduto" class="bloco-ba" style="margin-top:12px;"></div>
+    <div id="taxasLeadsProduto" class="bloco-ba" style="margin-top:12px;"></div>
+    <div id="taxasGanhosProduto" class="bloco-ba" style="margin-top:12px;"></div>
 
-    <h2 class="titulo-tabela titulo-ba-destaque">NO MÊS, NO GERAL</h2>
-    <div id="geralCardsPrincipais" class="perdidos-resumo"></div>
-    <div id="geralMqlPorProduto2" class="bloco-ba" style="margin-top:12px;"></div>
-    <div id="geralMqlHojeOntemPorProduto" class="bloco-ba" style="margin-top:12px;"></div>
-    <div id="geralTkmPorProduto" class="bloco-ba" style="margin-top:12px;"></div>
+    <div id="taxasHojeOntemBloco">
+      <h2 class="titulo-tabela titulo-ba-destaque">HOJE / ONTEM</h2>
+      <div id="taxasHojeOntem" class="perdidos-resumo"></div>
+    </div>
 
-    <h2 class="titulo-tabela titulo-ba-destaque">HISTÓRICO CONSOLIDADO (JAN–JUN/2026)</h2>
-    <div id="historicoResumo" class="perdidos-resumo"></div>
-    <div id="historicoMix" class="bloco-ba" style="margin-top:12px;"></div>
-
+    <h2 class="titulo-tabela titulo-ba-destaque">TAXAS DO MÊS (CRN)</h2>
+    <div id="taxasGerais" class="perdidos-resumo"></div>
+    <div class="papel-titulo" style="margin-top:16px;">Conversão de reunião → ganho, por closer (CV2)</div>
+    <div id="taxasCv2Nota" style="font-size:11px; color:var(--muted); margin:2px 0 8px;"></div>
+    <div class="tabela-wrap"><table class="fct" id="taxasCv2"></table></div>
+    <div id="taxasCarimbo" style="font-size:11px; color:var(--muted); margin-top:10px;"></div>
   </div>
 </div>
 
@@ -819,7 +821,7 @@ function fechaLogin() { if (!estaLogado()) return; document.getElementById("logi
 function aplicarPapelNaUI() {
   const admin = PAPEL === "admin", oly = PAPEL === "olympus", sni = PAPEL === "sniper";
   const mostra = (id, v) => { const el = document.getElementById(id); if (el) el.style.display = v ? "" : "none"; };
-  mostra("btnAbaMetasBA", admin);
+  mostra("btnAbaTaxas", admin);
   mostra("btnAbaClosers", admin || oly);
   mostra("btnAbaGanhos", admin || oly);
   mostra("btnAbaForecast", admin || oly);
@@ -1138,11 +1140,11 @@ function mostrarPagina(pagina) {
   document.getElementById("paginaMetricas").style.display = pagina === "metricas" ? "" : "none";
   document.getElementById("paginaProdutos").style.display = pagina === "produtos" ? "" : "none";
   document.getElementById("paginaPerdidos").style.display = pagina === "perdidos" ? "" : "none";
-  document.getElementById("paginaMetasBA").style.display = pagina === "metasba" ? "" : "none";
+  document.getElementById("paginaTaxas").style.display = pagina === "taxas" ? "" : "none";
   document.getElementById("btnAbaMetricas").classList.toggle("ativa", pagina === "metricas");
   document.getElementById("btnAbaProdutos").classList.toggle("ativa", pagina === "produtos");
   document.getElementById("btnAbaPerdidos").classList.toggle("ativa", pagina === "perdidos");
-  document.getElementById("btnAbaMetasBA").classList.toggle("ativa", pagina === "metasba");
+  document.getElementById("btnAbaTaxas").classList.toggle("ativa", pagina === "taxas");
   document.getElementById("paginaClosers").style.display = pagina === "closers" ? "" : "none";
   document.getElementById("btnAbaClosers").classList.toggle("ativa", pagina === "closers");
   document.getElementById("paginaGanhos").style.display = pagina === "ganhos" ? "" : "none";
@@ -1152,12 +1154,10 @@ function mostrarPagina(pagina) {
   if (pagina === "forecast") carregarForecastDetalhe();
   if (pagina === "closers" && !closersCarregado) carregarClosers();
   if (pagina === "ganhos" && !ganhosCarregado) carregarGanhos();
-  if (pagina === "metasba" && !metasBaCarregada) {
-    carregarMetasBA(false);
-  }
+  if (pagina === "taxas" && !taxasCarregada) carregarTaxas();
 }
 
-let metasBaCarregada = false;
+let taxasCarregada = false;
 let ganhosCarregado = false;
 
 function paramsGanhos(rota) {
@@ -1455,178 +1455,99 @@ function linhaMotivoSimplesBA(nome, valor1, rotulo1, valor2, rotulo2) {
     </div>`;
 }
 
-async function carregarMetasBA(forcarRecarregar) {
-  const btn = document.getElementById("btnAtualizarMetasBA");
-  const carregando = document.getElementById("metasBaCarregando");
-  const conteudo = document.getElementById("metasBaConteudo");
-  btn.disabled = true;
-  btn.textContent = "Carregando...";
-  carregando.style.display = "";
-  carregando.textContent = "Carregando (pode levar alguns segundos — 4 funis, todo o histórico do mês)...";
+async function carregarTaxas() {
+  const btn = document.getElementById("btnAtualizarTaxas");
+  const carregando = document.getElementById("taxasCarregando");
+  const conteudo = document.getElementById("taxasConteudo");
+  btn.disabled = true; btn.textContent = "Carregando...";
+  carregando.style.display = ""; carregando.textContent = "Carregando (pode levar alguns segundos — leads do mês, ganhos e reuniões)...";
   conteudo.style.display = "none";
   try {
-    const mesSelecionado = document.getElementById("seletorMes").value;
-    const anoSelecionado = document.getElementById("seletorAno").value;
-    const params = new URLSearchParams({ route: "metas_ba", mes: mesSelecionado, ano: anoSelecionado });
+    const params = new URLSearchParams({ route: "taxas", mes: document.getElementById("seletorMes").value, ano: document.getElementById("seletorAno").value });
     const resp = await fetch(`${API_URL}?${params.toString()}`, { cache: "no-store", headers: authHeaders() });
     const data = await resp.json();
     if (data.erro) throw new Error(data.erro);
-    renderizarMetasBA(data.metas_board_academy);
-    metasBaCarregada = true;
-    carregando.style.display = "none";
-    conteudo.style.display = "";
+    renderizarTaxas(data.taxas);
+    taxasCarregada = true;
+    carregando.style.display = "none"; conteudo.style.display = "";
   } catch (e) {
     carregando.textContent = "Erro ao carregar: " + e.message;
   } finally {
-    btn.disabled = false;
-    btn.textContent = "Atualizar";
+    btn.disabled = false; btn.textContent = "Atualizar";
   }
 }
 
-function renderizarMetasBA(m) {
-  if (!m) return;
-  const q = m.quanto_estamos_da_meta;
-  const g = m.no_mes_geral;
-  const h = m.historico;
+function renderizarTaxas(t) {
+  if (!t) return;
+  const m = fmtMoedaBA, o = t.olympus, sn = t.sniper, ld = t.leads;
+  document.getElementById("taxasAviso").textContent = t.aviso || "";
+  const pct = v => v == null ? "—" : fmtPctBA(v);
+  const card = (rot, valor, pctv, sub) => `<div class="perdidos-resumo-card"><div class="rotulo">${rot}</div><div class="valor" style="font-size:18px;">${valor}${pctv == null ? "" : ` <span class="pill ${pillClasseBA(pctv)}" style="font-size:10px;">${fmtPctBA(pctv)}</span>`}</div><div style="font-size:11px; color:var(--muted); margin-top:4px;">${sub}</div></div>`;
 
-  // ---- Seção 1: Quanto estamos da meta ----
-  document.getElementById("metaCardsPrincipais").innerHTML =
-    cardMetaBA("Leads", q.leads.realizado, q.leads.meta, q.leads.pct, v => v) +
-    cardMetaBA("MQL", q.mql.realizado, q.mql.meta, q.mql.pct, v => v) +
-    cardMetaBA("Ganhos", q.ganhos.realizado, q.ganhos.meta, q.ganhos.pct, v => v) +
-    cardMetaBA("Receita", q.receita.realizado, q.receita.meta, q.receita.pct, fmtMoedaBA);
+  // ---- Quanto estamos da meta (metas = Colab × Metas) ----
+  document.getElementById("taxasCards").innerHTML =
+    card("Olympus · receita c/ multiplicador", m(o.multi), o.pct_multi, `Meta do mês: ${m(o.meta)} · deveria estar em ${m(o.meta_mtd)} hoje`) +
+    card("Olympus · receita bruta", m(o.bruto), o.pct_bruto, "% sobre a mesma meta (aproximação)") +
+    card("Olympus · ganhos (sem meta)", o.ganhos, null, "vendas válidas do squad no mês (M1)") +
+    card("Sniper · reuniões validadas", sn.reunioes.realizado, sn.reunioes.pct, `Meta do mês: ${sn.reunioes.meta} reuniões`) +
+    card("Sniper · % final (70/30)", pct(sn.pct_final), null, `Financeiro: ${m(sn.financeiro.realizado_multi)} de ${m(sn.financeiro.meta)} (${pct(sn.financeiro.pct)})`) +
+    card("Leads (Sniper + Olympus)", ld.mes.leads, null, `${ld.mes.novos} novos · ${ld.mes.reaplicados} reaplicados${ld.inconsistentes ? ` · ${ld.inconsistentes} inconsistentes` : ""}`) +
+    card("MQL (Sniper + Olympus)", ld.mes.mql, null, `${pct(ld.mes.pct_mql)} dos leads · sem meta na CRN`);
 
-  document.getElementById("metaMqlPorProduto").innerHTML =
-    `<div class="papel-titulo">MQL por produto (meta)</div>` +
-    ["PFCC", "LEAN", "CES"].map(p => {
-      const d = q.mql.por_produto[p] || { realizado: 0, meta: 0 };
-      return linhaMotivoSimplesBA(p, d.realizado, "Realizado", d.meta, "Meta");
-    }).join("");
+  // ---- Alerta: ponto crítico (só o que tem meta na planilha) ----
+  const etapas = [{ nome: "Receita do Olympus (c/ multiplicador)", pct: o.pct_multi }, { nome: "Reuniões validadas do Sniper", pct: sn.reunioes.pct }].filter(e => e.pct != null).sort((a, b) => a.pct - b.pct);
+  const ritmo = t.ritmo_esperado_pct;
+  let txt = "";
+  let critico = false;
+  if (etapas.length) {
+    const pior = etapas[0];
+    critico = ritmo != null && pior.pct < ritmo * 0.7;
+    txt = `O ponto mais atrasado em relação à meta é <strong>${pior.nome}</strong> (${fmtPctBA(pior.pct)} da meta do mês`;
+    txt += ritmo != null ? `; pelo calendário já deveríamos estar em ${fmtPctBA(ritmo)}).` : ").";
+  } else txt = "Sem meta cadastrada nas planilhas para este mês.";
+  const el = document.getElementById("taxasAlerta");
+  el.innerHTML = `<div>${critico ? "🚨 <strong>Ponto crítico.</strong> " : "📍 "}${txt}</div>`;
+  el.style.borderColor = critico ? "#b91c1c" : ""; el.style.background = critico ? "#fef2f2" : "";
 
-  document.getElementById("metaGanhosPorProduto").innerHTML =
-    `<div class="papel-titulo">Ganhos por produto (meta)</div>` +
-    Object.keys(q.ganhos.por_produto).map(p => {
-      const d = q.ganhos.por_produto[p];
-      return linhaMotivoSimplesBA(p, d.realizado, "Realizado", d.meta, "Meta");
-    }).join("");
+  // ---- Blocos de detalhe ----
+  const lin = (nome, d) => `<div class="ba-linha"><span class="ba-nome">${nome}</span><span class="ba-metrica">Leads: <strong>${d.leads}</strong></span><span class="ba-metrica">MQL: <strong>${d.mql}</strong> (${pct(d.pct_mql)})</span><span class="ba-metrica">Conexão: <strong>${pct(d.conexao)}</strong></span><span class="ba-metrica">Novos: <strong>${d.novos}</strong></span><span class="ba-metrica">Reaplic.: <strong>${d.reaplicados}</strong></span></div>`;
+  document.getElementById("taxasMqlProduto").innerHTML = `<div class="papel-titulo">Leads, MQL e conexão por funil</div>` +
+    Object.keys(ld.por_funil).map(f => lin(f, ld.por_funil[f])).join("");
+  document.getElementById("taxasLeadsProduto").innerHTML = `<div class="papel-titulo">Leads, MQL e conexão por produto (campanha)</div>` +
+    Object.keys(ld.por_produto).map(p => lin(p, ld.por_produto[p])).join("");
+  document.getElementById("taxasGanhosProduto").innerHTML = `<div class="papel-titulo">Olympus · ganhos por produto (sem meta)</div>` +
+    Object.keys(o.por_produto).map(p => { const d = o.por_produto[p];
+      return `<div class="ba-linha"><span class="ba-nome">${p}</span><span class="ba-metrica">Ganhos: <strong>${d.ganhos}</strong></span><span class="ba-metrica">Bruto: <strong>${m(d.bruto)}</strong></span><span class="ba-metrica">C/ mult.: <strong>${m(d.multi)}</strong></span></div>`; }).join("");
 
-  document.getElementById("metaTaxas").innerHTML = `
-    <div class="perdidos-resumo-card">
-      <div class="rotulo">Tx. Qualificação</div>
-      <div class="valor" style="font-size:18px;">${fmtPctBA(q.taxas.lead_para_mql_real_pct)}</div>
-      <div style="font-size:11px; color:var(--muted); margin-top:4px;">Assumida: ${fmtPctBA(q.taxas.lead_para_mql_assumida_pct)}</div>
-    </div>
-    <div class="perdidos-resumo-card">
-      <div class="rotulo">Tx. Conversão</div>
-      <div class="valor" style="font-size:18px;">${fmtPctBA(q.taxas.mql_para_ganho_real_pct)}</div>
-      <div style="font-size:11px; color:var(--muted); margin-top:4px;">Assumida: ${fmtPctBA(q.taxas.mql_para_ganho_assumida_pct)}</div>
-    </div>`;
-
-  // gargalo: identifica qual etapa está mais atrasada em relação à meta
-  const etapas = [
-    { nome: "Leads", pct: q.leads.pct },
-    { nome: "MQL", pct: q.mql.pct },
-    { nome: "Ganhos", pct: q.ganhos.pct },
-  ];
-  etapas.sort((a, b) => a.pct - b.pct);
-  const pior = etapas[0];
-  let textoGargalo = `A etapa mais atrasada em relação à meta é <strong>${pior.nome}</strong> (${fmtPctBA(pior.pct)} da meta do mês). `;
-  if (q.taxas.lead_para_mql_real_pct < q.taxas.lead_para_mql_assumida_pct) {
-    textoGargalo += `A conversão Lead→MQL real (${fmtPctBA(q.taxas.lead_para_mql_real_pct)}) está abaixo da assumida (${fmtPctBA(q.taxas.lead_para_mql_assumida_pct)}) — pode valer revisar qualificação. `;
+  // ---- Hoje / Ontem ----
+  const ho = t.hoje_ontem;
+  document.getElementById("taxasHojeOntemBloco").style.display = ho ? "" : "none";
+  if (ho) {
+    const c = (rot, a, b) => `<div class="perdidos-resumo-card card-destaque-suave"><div class="rotulo">${rot}</div><div class="valor">${a} <span style="font-size:13px; color:var(--muted);">/ ${b}</span></div></div>`;
+    document.getElementById("taxasHojeOntem").innerHTML =
+      c("MQLs gerados (hoje / ontem)", ho.hoje.mql, ho.ontem.mql) + c("Leads novos (hoje / ontem)", ho.hoje.novos, ho.ontem.novos) +
+      c("Reaplicações (hoje / ontem)", ho.hoje.reaplicados, ho.ontem.reaplicados) + c("Leads no total (hoje / ontem)", ho.hoje.leads, ho.ontem.leads) +
+      c("Reuniões validadas Sniper (hoje / ontem)", sn.reunioes.hoje, sn.reunioes.ontem) +
+      `<div style="flex-basis:100%; font-size:11px; color:var(--muted);">"Ontem" = dia útil anterior (${ho.ontem_data}). Leads pela data da última aplicação (Sniper + Olympus).</div>`;
   }
-  if (q.taxas.mql_para_ganho_real_pct < q.taxas.mql_para_ganho_assumida_pct) {
-    textoGargalo += `A conversão MQL→Ganho real (${fmtPctBA(q.taxas.mql_para_ganho_real_pct)}) está abaixo da assumida (${fmtPctBA(q.taxas.mql_para_ganho_assumida_pct)}) — pode valer revisar o time comercial.`;
-  }
-  document.getElementById("metaGargalo").innerHTML = `<div>📍 ${textoGargalo}</div>`;
 
-  // ---- Seção 2: No mês, no geral ----
-  document.getElementById("geralCardsPrincipais").innerHTML = `
-    <div class="perdidos-resumo-card card-destaque-suave">
-      <div class="rotulo">MQL Hoje / Ontem</div>
-      <div class="valor">${g.mql_hoje} <span style="font-size:13px; color:var(--muted);">/ ${g.mql_ontem}</span></div>
-    </div>
-    <div class="perdidos-resumo-card">
-      <div class="rotulo">Leads (Novos / Reaplicação)</div>
-      <div class="valor">${g.leads_total}</div>
-      <div style="font-size:11px; color:var(--muted); margin-top:4px;">${g.leads_novos} novos · ${g.leads_reaplicacao} reaplicação</div>
-    </div>
-    <div class="perdidos-resumo-card card-destaque-suave">
-      <div class="rotulo">Leads Hoje / Ontem</div>
-      <div class="valor">${g.leads_hoje} <span style="font-size:13px; color:var(--muted);">/ ${g.leads_ontem}</span></div>
-    </div>
-    <div class="perdidos-resumo-card">
-      <div class="rotulo">MQL Total</div>
-      <div class="valor">${g.mql_total}</div>
-    </div>
-    <div class="perdidos-resumo-card">
-      <div class="rotulo">Ganhos</div>
-      <div class="valor">${g.ganhos_total}</div>
-    </div>
-    <div class="perdidos-resumo-card">
-      <div class="rotulo">Receita</div>
-      <div class="valor">${fmtMoedaBA(g.receita_total)}</div>
-    </div>`;
+  // ---- Taxas do mês (só as da CRN) ----
+  const cv = t.conversao_reuniao;
+  document.getElementById("taxasGerais").innerHTML =
+    card("% MQL (MQ1)", pct(ld.mes.pct_mql), null, "MQL ÷ leads do mês (Sniper + Olympus)") +
+    card("Taxa de conexão (CX2)", pct(ld.mes.conexao), null, "leads conectados ÷ leads do mês") +
+    card("Reunião → Ganho (só validadas) · Olympus", cv.total.validadas.pct == null ? "—" : fmtPctBA(cv.total.validadas.pct), null, `${cv.total.validadas.ganhas} ganhos de ${cv.total.validadas.reunioes} negócios com reunião (CV2)`) +
+    card("Reunião → Ganho (todas) · Olympus", cv.total.todas.pct == null ? "—" : fmtPctBA(cv.total.todas.pct), null, `${cv.total.todas.ganhas} ganhos de ${cv.total.todas.reunioes} negócios com reunião (CV2)`);
 
-  document.getElementById("geralLeadsPorProduto").innerHTML =
-    `<div class="papel-titulo">Leads por produto</div>` +
-    Object.keys(g.leads_por_produto).map(p => `
-      <div class="ba-linha">
-        <span class="ba-nome">${p}</span>
-        <span class="ba-metrica">Leads: <strong>${g.leads_por_produto[p]}</strong></span>
-      </div>`).join("");
-
-  document.getElementById("geralMqlPorProduto2").innerHTML =
-    `<div class="papel-titulo">MQL / Ganhos / Receita por produto</div>` +
-    Array.from(new Set([...Object.keys(g.mql_por_produto), ...Object.keys(g.ganhos_por_produto)])).map(p => `
-      <div class="ba-linha">
-        <span class="ba-nome">${p}</span>
-        <span class="ba-metrica">MQL: <strong>${g.mql_por_produto[p] ?? 0}</strong></span>
-        <span class="ba-metrica">Ganhos: <strong>${g.ganhos_por_produto[p] ?? 0}</strong></span>
-        <span class="ba-metrica">${fmtMoedaBA(g.receita_por_produto[p] ?? 0)}</span>
-      </div>`).join("");
-
-  const produtosMqlHojeOntem = ["PFCC", "LEAN", "CES"];
-  document.getElementById("geralMqlHojeOntemPorProduto").innerHTML =
-    `<div class="papel-titulo">MQL Hoje / Ontem por produto</div>` +
-    produtosMqlHojeOntem.map(p => `
-      <div class="ba-linha">
-        <span class="ba-nome">${p}</span>
-        <span class="ba-metrica">Hoje: <strong>${(g.mql_hoje_por_produto || {})[p] ?? 0}</strong></span>
-        <span class="ba-metrica">Ontem: <strong>${(g.mql_ontem_por_produto || {})[p] ?? 0}</strong></span>
-      </div>`).join("");
-
-  document.getElementById("geralTkmPorProduto").innerHTML =
-    `<div class="papel-titulo">Ticket Médio Realizado (TKM) — Blended: ${fmtMoedaBA(g.tkm_blended)}</div>` +
-    Object.keys(g.tkm_por_produto).map(p => `
-      <div class="ba-linha">
-        <span class="ba-nome">${p}</span>
-        <span class="ba-metrica">${fmtMoedaBA(g.tkm_por_produto[p])}</span>
-      </div>`).join("");
-
-  // ---- Seção 3: Histórico consolidado ----
-  document.getElementById("historicoResumo").innerHTML = `
-    <div class="perdidos-resumo-card">
-      <div class="rotulo">Negócios Criados (Jan–Jun/26)</div>
-      <div class="valor">${h.negocios_criados.toLocaleString("pt-BR")}</div>
-    </div>
-    <div class="perdidos-resumo-card">
-      <div class="rotulo">Negócios Ganhos</div>
-      <div class="valor">${h.negocios_ganhos}</div>
-    </div>
-    <div class="perdidos-resumo-card">
-      <div class="rotulo">Taxa de Conversão</div>
-      <div class="valor">${fmtPctBA(h.tx_conversao_pct)}</div>
-    </div>`;
-
-  document.getElementById("historicoMix").innerHTML =
-    `<div class="papel-titulo">Mix histórico de produto</div>` +
-    h.mix.map(item => `
-      <div class="ba-linha">
-        <span class="ba-nome">${item.produto}</span>
-        <div class="motivo-barra-wrap"><div class="motivo-barra" style="width:${item.pct}%"></div></div>
-        <span class="ba-metrica">${item.qtd} negócios</span>
-        <span class="ba-metrica"><strong>${item.pct}%</strong></span>
-      </div>`).join("");
+  const cel = x => x.reunioes ? `${x.ganhas} / ${x.reunioes} <b>${fmtPctBA(x.pct)}</b>` : "—";
+  document.getElementById("taxasCv2Nota").textContent =
+    `Reuniões feitas dos closers do Olympus de ${cv.periodo}, cada negócio uma vez por closer; ganho = negócio ganho hoje, em qualquer data. Visão safra: o número sobe com o tempo e não bate com os ganhos do mês. Não é ganhos do mês ÷ reuniões do mês. "Só validadas" tira as reuniões cujo negócio tem "Reunião Validada?" = Não.`;
+  document.getElementById("taxasCv2").innerHTML =
+    `<thead><tr><th>Closer</th><th>Squad</th><th>Só validadas (ganhos / negócios)</th><th>Todas (ganhos / negócios)</th></tr></thead><tbody>` +
+    cv.closers.map(c => `<tr><td>${c.nome}</td><td>${c.squad}</td><td>${cel(c.validadas)}</td><td>${cel(c.todas)}</td></tr>`).join("") +
+    `<tr class="total"><td>TOTAL (negócios distintos)</td><td></td><td>${cel(cv.total.validadas)}</td><td>${cel(cv.total.todas)}</td></tr></tbody>`;
+  const k = t.carimbo;
+  document.getElementById("taxasCarimbo").textContent = `CRN ${k.crn_versao} · ${k.recorte} · Metas: ${k.metas} · Leads: ${k.leads} · ${k.ganhos} · Atualizado: ${k.atualizado}`;
 }
 
 function fmtMoeda(v) {
@@ -1808,6 +1729,13 @@ function popularSeletores() {
 popularSeletores();
 
 async function atualizar() {
+  // mudou o mês/ano ou clicou em atualizar: as abas carregadas sob demanda buscam de novo ao abrir
+  const abaAberta = (id) => (document.getElementById(id) || {}).style && document.getElementById(id).style.display !== "none";
+  taxasCarregada = false; ganhosCarregado = false; closersCarregado = false; fcCarregado = false;
+  if (abaAberta("paginaTaxas")) carregarTaxas();
+  if (abaAberta("paginaGanhos")) carregarGanhos();
+  if (abaAberta("paginaClosers")) carregarClosers();
+  if (abaAberta("paginaForecast")) carregarForecastDetalhe();
   const btn = document.getElementById("refresh");
   const erroBox = document.getElementById("erro");
   const mesSelecionado = document.getElementById("seletorMes").value;
