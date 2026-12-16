@@ -74,7 +74,9 @@ try:
                             f1_forecast_faixas as _f1, fr1_reunioes_previstas as _fr1,
                             h1_hierarquia as _h1, f2_forecast_media as _f2,
                             f3_forecast_perda as _f3, f4_conversao_forecast as _f4,
-                            ws1_workshop as _ws1,
+                            ws1_workshop as _ws1, cv2_conversao_reuniao as _cv2, ld1_universo_leads as _ld1,
+                            ld2_tipo_lead as _ld2, mq1_mql as _mq1, ln_l_lead_lean as _lnl, cs_l_lead_ces as _csl,
+                            pf_l_lead_pfcc as _pfl, cx2_taxa_conexao as _cx2,
                             lc1_licenciado as _lc1)
     if _COMMIT_CRN:
         crn.versao = lambda: _COMMIT_CRN                    # carimbo mostra o commit carregado
@@ -897,67 +899,7 @@ PIPELINE_ID_ELITE_BA = 87
 PIPELINES_METAS_BA = {"Sniper": PIPELINE_ID_SNIPER, "Elite": PIPELINE_ID_ELITE_BA,
                        "Olympus": PIPELINE_ID_OLYMPUS_BA, "Navigator": PIPELINE_ID_NAVIGATOR}
 
-META_RECEITA_MES = 2_700_000.0
-META_TKM_BLENDED = 13140.34
-META_GANHOS_MES = 206
-META_GANHOS_POR_PRODUTO = {"PFCC": 155, "LEAN": 17, "CES": 8, "ABP": 5, "Outros": 21}
-TX_MQL_PARA_GANHO = 0.05
-TX_LEAD_PARA_MQL = 0.44
-META_MQL_TOTAL = 4120
-META_MQL_POR_PRODUTO = {"PFCC": 3100, "LEAN": 340, "CES": 160}
-META_LEADS_TOTAL = 9364
-TKM_FIXO_POR_PRODUTO = {"PFCC": 15000.0, "LEAN": 8990.0, "CES": 12990.0, "ABP": 25000.0}
 
-HISTORICO_JAN_JUN_2026 = {
-    "negocios_criados": 22442,
-    "negocios_ganhos": 445,
-    "tx_conversao_pct": 1.98,
-    "mix": [
-        {"produto": "PFCC", "qtd": 334, "pct": 75.06},
-        {"produto": "LEAN", "qtd": 38, "pct": 8.54},
-        {"produto": "CES", "qtd": 17, "pct": 3.82},
-        {"produto": "ABP", "qtd": 11, "pct": 2.47},
-        {"produto": "Outros", "qtd": 45, "pct": 10.11},
-    ],
-}
-
-
-def _produto_lead_gerado_ba(deal):
-    """2.2 — Leads Gerados por produto: cascata simples via utm_campaign."""
-    utm = norm(cf_valor(deal, CF_UTM_CAMPAIGN) or "")
-    if "lean" in utm:
-        return "LEAN"
-    if "ces" in utm:
-        return "CES"
-    if "pfcc" in utm and "workshop" not in utm:
-        return "PFCC"
-    return "Outros"
-
-
-def _mql_lean_ces_ba(deal):
-    """2.3 — LEAN/CES: Pontuação >= 6 (utm já garantido por quem chama)."""
-    try:
-        pontuacao_raw = cf_valor(deal, CF_PONTUACAO)
-        pontuacao = float(pontuacao_raw) if pontuacao_raw not in (None, "") else None
-    except (TypeError, ValueError):
-        pontuacao = None
-    return pontuacao is not None and pontuacao >= PONTUACAO_MINIMA_LEAN_CES
-
-
-def _produto_ganho_ba(deal):
-    """2.4 — Negócios Ganhos: cascata lean, pfcc, ces, campo Produto, Outros."""
-    utm = norm(cf_valor(deal, CF_UTM_CAMPAIGN) or "")
-    if "lean" in utm:
-        return "LEAN"
-    if "pfcc" in utm:
-        return "PFCC"
-    if "ces" in utm:
-        return "CES"
-    produto_campo = norm(cf_valor(deal, CF_PRODUTO) or cf_valor(deal, CF_NOME_PRODUTO) or "")
-    for produto, chave in (("LEAN", "lean"), ("PFCC", "pfcc"), ("CES", "ces"), ("ABP", "abp")):
-        if chave in produto_campo:
-            return produto
-    return "Outros"
 
 
 def _nome_base_titulo(titulo):
@@ -970,196 +912,212 @@ def _nome_base_titulo(titulo):
     return titulo.strip()
 
 
-def consolidar_parcelas_ba(deals_ganhos):
-    """Agrupa negócios ganhos que são parcelas do mesmo pagamento (título 'Nome N/M'):
-    soma o valor, conta como 1 negócio ganho só. Produto do grupo = produto do 1º deal."""
-    grupos = {}
-    ordem = []
-    for d in deals_ganhos:
-        titulo = d.get("title") or ""
-        nome_exibicao = _nome_base_titulo(titulo) or titulo
-        chave = norm(nome_exibicao)
-        if chave not in grupos:
-            grupos[chave] = {"deals": [], "valor_total": 0.0, "nome": nome_exibicao}
-            ordem.append(chave)
-        grupos[chave]["deals"].append(d)
-        grupos[chave]["valor_total"] += float(d.get("value") or 0)
-
-    consolidados = []
-    for chave in ordem:
-        g = grupos[chave]
-        consolidados.append({
-            "nome": g["nome"],
-            "valor": round(g["valor_total"], 2),
-            "produto": _produto_ganho_ba(g["deals"][0]),
-            "qtd_parcelas": len(g["deals"]),
-            "ids": [dd.get("id") for dd in g["deals"]],
-        })
-    return consolidados
+# ---------- Aba Taxas (só Sniper e Olympus; regras e metas da CRN) ----------
+PIPELINES_TAXAS = {"Sniper": PIPELINE_ID_SNIPER, "Olympus": PIPELINE_ID_OLYMPUS_BA}
+_LEADS_FILTRO_CACHE = {"t": 0.0, "dados": None}
 
 
-def montar_metas_board_academy(ano, mes, hoje, ontem):
-    inicio_mes = dt.date(ano, mes, 1)
-    fim_mes = dt.date(ano + 1, 1, 1) - dt.timedelta(days=1) if mes == 12 else dt.date(ano, mes + 1, 1) - dt.timedelta(days=1)
-    desde_iso = f"{inicio_mes.isoformat()}T00:00:00Z"
-    ate_iso = f"{fim_mes.isoformat()}T23:59:59Z"
-
-    todos_deals = []
-    deals_ganhos_mes = []
-    vistos_gerais = set()
-
-    for pid in PIPELINES_METAS_BA.values():
-        abertos = buscar_deals_por_pipeline(pid, "open")
-        ganhos = buscar_deals_por_pipeline(pid, "won", desde_iso, ate_iso)
-        perdidos = buscar_deals_por_pipeline(pid, "lost", desde_iso, ate_iso)
-        for d in abertos + ganhos + perdidos:
-            did = d.get("id")
-            if did not in vistos_gerais:
-                vistos_gerais.add(did)
-                todos_deals.append(d)
-        for d in ganhos:
-            won_brt = to_brt(d.get("won_time"))
-            if won_brt and (won_brt.year, won_brt.month) == (ano, mes):
-                deals_ganhos_mes.append(d)
-
-    # ---- 2.1/2.2/2.3: universo de Leads Gerados (Data da última aplicação no mês) ----
-    leads_mes = []
-    for d in todos_deals:
-        data_aplicacao = _parse_data_campo(cf_valor(d, CF_DATA_ULTIMA_APLICACAO))
-        if data_aplicacao and (data_aplicacao.year, data_aplicacao.month) == (ano, mes):
-            leads_mes.append((d, data_aplicacao))
-
-    leads_novos = 0
-    leads_reaplicacao = 0
-    leads_hoje = 0
-    leads_ontem = 0
-    leads_por_produto = {"PFCC": 0, "LEAN": 0, "CES": 0, "Outros": 0}
-    leads_hoje_por_produto = {"PFCC": 0, "LEAN": 0, "CES": 0, "Outros": 0}
-    leads_ontem_por_produto = {"PFCC": 0, "LEAN": 0, "CES": 0, "Outros": 0}
-    mql_por_produto = {"PFCC": 0, "LEAN": 0, "CES": 0}
-    mql_hoje = 0
-    mql_ontem = 0
-    mql_hoje_por_produto = {"PFCC": 0, "LEAN": 0, "CES": 0}
-    mql_ontem_por_produto = {"PFCC": 0, "LEAN": 0, "CES": 0}
-
-    for d, data_aplicacao in leads_mes:
-        if data_aplicacao == hoje:
-            leads_hoje += 1
-        if data_aplicacao == ontem:
-            leads_ontem += 1
-
-        add_brt = to_brt(d.get("add_time"))
-        if add_brt and add_brt.date() == data_aplicacao:
-            leads_novos += 1
-        else:
-            leads_reaplicacao += 1
-
-        produto_lead = _produto_lead_gerado_ba(d)
-        leads_por_produto[produto_lead] = leads_por_produto.get(produto_lead, 0) + 1
-        if data_aplicacao == hoje:
-            leads_hoje_por_produto[produto_lead] = leads_hoje_por_produto.get(produto_lead, 0) + 1
-        if data_aplicacao == ontem:
-            leads_ontem_por_produto[produto_lead] = leads_ontem_por_produto.get(produto_lead, 0) + 1
-
-        eh_mql = False
-        if produto_lead == "PFCC":
-            eh_mql = _pfcc_valido(cf_valor(d, CF_UTM_CAMPAIGN)) and _cargo_eh_mql(cf_valor(d, CF_CARGO_NEGOCIO))
-        elif produto_lead in ("LEAN", "CES"):
-            eh_mql = _mql_lean_ces_ba(d)
-        if eh_mql:
-            mql_por_produto[produto_lead] = mql_por_produto.get(produto_lead, 0) + 1
-            if data_aplicacao == hoje:
-                mql_hoje += 1
-                mql_hoje_por_produto[produto_lead] = mql_hoje_por_produto.get(produto_lead, 0) + 1
-            if data_aplicacao == ontem:
-                mql_ontem += 1
-                mql_ontem_por_produto[produto_lead] = mql_ontem_por_produto.get(produto_lead, 0) + 1
-
-    total_leads = len(leads_mes)
-    total_mql = sum(mql_por_produto.values())
-
-    # ---- 2.4/2.5: Ganhos consolidados (parcelas) + TKM ----
-    consolidados = consolidar_parcelas_ba(deals_ganhos_mes)
-    ganhos_por_produto = {}
-    receita_por_produto = {}
-    for c in consolidados:
-        ganhos_por_produto[c["produto"]] = ganhos_por_produto.get(c["produto"], 0) + 1
-        receita_por_produto[c["produto"]] = round(receita_por_produto.get(c["produto"], 0.0) + c["valor"], 2)
-    total_ganhos = len(consolidados)
-    receita_total = round(sum(c["valor"] for c in consolidados), 2)
-    tkm_por_produto = {p: round(safe_div(receita_por_produto.get(p, 0.0), ganhos_por_produto.get(p, 0)), 2)
-                        for p in ganhos_por_produto}
-    tkm_blended = round(safe_div(receita_total, total_ganhos), 2)
-
-    tx_lead_para_mql_real = round(safe_div(total_mql, total_leads) * 100, 1)
-    tx_mql_para_ganho_real = round(safe_div(total_ganhos, total_mql) * 100, 1)
-
-    return {
-        "quanto_estamos_da_meta": {
-            "leads": {"realizado": total_leads, "meta": META_LEADS_TOTAL,
-                      "pct": round(safe_div(total_leads, META_LEADS_TOTAL) * 100, 1)},
-            "mql": {"realizado": total_mql, "meta": META_MQL_TOTAL,
-                    "pct": round(safe_div(total_mql, META_MQL_TOTAL) * 100, 1),
-                    "por_produto": {p: {"realizado": mql_por_produto.get(p, 0), "meta": META_MQL_POR_PRODUTO.get(p, 0)}
-                                     for p in ("PFCC", "LEAN", "CES")}},
-            "ganhos": {"realizado": total_ganhos, "meta": META_GANHOS_MES,
-                       "pct": round(safe_div(total_ganhos, META_GANHOS_MES) * 100, 1),
-                       "por_produto": {p: {"realizado": ganhos_por_produto.get(p, 0), "meta": META_GANHOS_POR_PRODUTO.get(p, 0)}
-                                        for p in META_GANHOS_POR_PRODUTO}},
-            "receita": {"realizado": receita_total, "meta": META_RECEITA_MES,
-                        "pct": round(safe_div(receita_total, META_RECEITA_MES) * 100, 1)},
-            "taxas": {
-                "lead_para_mql_real_pct": tx_lead_para_mql_real,
-                "lead_para_mql_assumida_pct": round(TX_LEAD_PARA_MQL * 100, 1),
-                "mql_para_ganho_real_pct": tx_mql_para_ganho_real,
-                "mql_para_ganho_assumida_pct": round(TX_MQL_PARA_GANHO * 100, 1),
-            },
-        },
-        "no_mes_geral": {
-            "leads_total": total_leads,
-            "leads_novos": leads_novos,
-            "leads_reaplicacao": leads_reaplicacao,
-            "leads_hoje": leads_hoje,
-            "leads_ontem": leads_ontem,
-            "leads_por_produto": leads_por_produto,
-            "leads_hoje_por_produto": leads_hoje_por_produto,
-            "leads_ontem_por_produto": leads_ontem_por_produto,
-            "mql_total": total_mql,
-            "mql_hoje": mql_hoje,
-            "mql_ontem": mql_ontem,
-            "mql_por_produto": mql_por_produto,
-            "mql_hoje_por_produto": mql_hoje_por_produto,
-            "mql_ontem_por_produto": mql_ontem_por_produto,
-            "ganhos_total": total_ganhos,
-            "ganhos_por_produto": ganhos_por_produto,
-            "receita_total": receita_total,
-            "receita_por_produto": receita_por_produto,
-            "tkm_por_produto": tkm_por_produto,
-            "tkm_blended": tkm_blended,
-        },
-        "historico": HISTORICO_JAN_JUN_2026,
-        "metas_config": {
-            "receita_mensal": META_RECEITA_MES,
-            "tkm_blended_meta": META_TKM_BLENDED,
-            "ganhos_mes": META_GANHOS_MES,
-            "ganhos_por_produto": META_GANHOS_POR_PRODUTO,
-            "tx_mql_para_negocio": TX_MQL_PARA_GANHO,
-            "tx_lead_para_mql": TX_LEAD_PARA_MQL,
-            "mql_total": META_MQL_TOTAL,
-            "mql_por_produto": META_MQL_POR_PRODUTO,
-            "leads_total": META_LEADS_TOTAL,
-            "tkm_fixo_por_produto": TKM_FIXO_POR_PRODUTO,
-        },
-    }
+def _produto_do_lead(d):
+    """Produto do lead pela campanha (LN-L, CS-L, PF-L da CRN)."""
+    if _lnl.eh_lead_lean(d):
+        return "LEAN"
+    if _csl.eh_lead_ces(d):
+        return "CES"
+    if _pfl.eh_lead_pfcc(d):
+        return "PFCC"
+    return "Outros"
 
 
-def montar_resposta_metas_ba(mes_param, ano_param):
-    """Rota leve — só a aba 'Metas Board Academy', carregada sob demanda (não entra
-    no payload principal, é pesada: 4 pipelines x 3 status cada)."""
+def _universo_leads_ld1():
+    """LD1: deals do filtro de leads da CRN (config filtros.leads). Cache de 10 min."""
+    agora = _time.time()
+    if _LEADS_FILTRO_CACHE["dados"] is not None and agora - _LEADS_FILTRO_CACHE["t"] < 600:
+        return _LEADS_FILTRO_CACHE["dados"]
+    from crn.base.config import config as _cfg
+    dados = _pd.deals_do_filtro(_cfg()["filtros"]["leads"])
+    _LEADS_FILTRO_CACHE.update(t=agora, dados=dados)
+    return dados
+
+
+def _leads_do_mes(ano, mes, hoje, ontem):
+    """Leads do mês (LD1, eixo = data da última aplicação) nos funis Sniper e Olympus.
+    Tipo = LD2 · MQL = MQ1 · produto = LN-L/CS-L/PF-L · conexão = CX2 (mesma lista de leads)."""
+    etapas = _pd.etapas()
+    por_id = {v: k for k, v in PIPELINES_TAXAS.items()}
+
+    def zera():
+        return {"leads": 0, "novos": 0, "reaplicados": 0, "mql": 0, "_lista": []}
+
+    out = {"total": {"mes": zera(), "hoje": zera(), "ontem": zera()}, "inconsistentes": 0,
+           "por_funil": {f: zera() for f in PIPELINES_TAXAS},
+           "por_produto": {p: zera() for p in ("PFCC", "LEAN", "CES", "Outros")}}
+    for d in _universo_leads_ld1():
+        funil = por_id.get(d.get("pipeline_id"))
+        if not funil:
+            continue
+        ap = _ld1.data_do_lead(d, "aplicacao")
+        if ap is None or (ap.year, ap.month) != (ano, mes):
+            continue
+        tipo = _ld2.tipo_lead(d)
+        mql = _mq1.e_mql(d)
+        alvos = [out["total"]["mes"], out["por_funil"][funil], out["por_produto"][_produto_do_lead(d)]]
+        if ap == hoje:
+            alvos.append(out["total"]["hoje"])
+        if ap == ontem:
+            alvos.append(out["total"]["ontem"])
+        for a in alvos:
+            a["leads"] += 1
+            a["mql"] += 1 if mql else 0
+            a["_lista"].append(d)
+            if tipo == "NOVO":
+                a["novos"] += 1
+            elif tipo == "REAPLICADO":
+                a["reaplicados"] += 1
+        if tipo == "INCONSISTENTE":
+            out["inconsistentes"] += 1
+
+    def fecha(a):
+        lista = a.pop("_lista")
+        a["pct_mql"] = round(safe_div(a["mql"], a["leads"]) * 100, 1) if a["leads"] else None
+        tx = _cx2.taxa_conexao(lista, etapas)
+        a["conexao"] = round(tx, 1) if tx is not None else None
+    for k in ("mes", "hoje", "ontem"):
+        fecha(out["total"][k])
+    for v in list(out["por_funil"].values()) + list(out["por_produto"].values()):
+        fecha(v)
+    return out
+
+
+def _ganhos_olympus(ano, mes, colaboradores, users_map):
+    """Ganhos do Olympus no mês (M1 + squad da venda), com bruto (M2-B) e c/ multiplicador (M2-M), por produto."""
+    validos = buscar_deals_ganhos(ano, mes, users_map)
+    deals = _ganhos_por_squad(validos, colaboradores, users_map).get("mgm", [])
+    por_prod = {}
+    for d in deals:
+        q = por_prod.setdefault(classificar_produto_ganho(d) or "Não classificado", {"ganhos": 0, "bruto": 0.0, "multi": 0.0})
+        q["ganhos"] += 1
+        q["bruto"] += _m2.bruto([d])
+        q["multi"] += _m2.multiplicador([d])
+    return {"qtd": len(deals), "bruto": _m2.bruto(deals), "multi": _m2.multiplicador(deals),
+            "por_produto": {p: round_dict(v) for p, v in por_prod.items()}, "validos": validos}
+
+
+def _sniper_taxas(ano, mes, hoje, ontem, colaboradores, metas, users_map, validos):
+    """Sniper: reuniões validadas (M6) vs meta de reuniões da Metas; financeiro pelo Qualificador (M4/M5) e % final (M7-M)."""
+    colab_lista = next(iter(colaboradores.values()))["_colab"] if colaboradores else []
+    uid_por_nome = {norm(n): i for i, n in users_map.items()}
+    nome_por_id = {i: norm(n) for i, n in users_map.items()}
+    sdr_nomes = {n for n, m in metas.items() if m.get("papel") == "sdr"}
+    sdr_ids = {uid_por_nome[n] for n in sdr_nomes if n in uid_por_nome}
+    lideranca_ids = {uid_por_nome[p["nome_norm"]] for p in colab_lista
+                     if p["nome_norm"] in uid_por_nome and _h1.nivel(p, colab_lista) in ("head", "team_leader", "gerente")}
+    lider_agenda_ids = _m6.lideranca_que_agenda(colab_lista, uid_por_nome)
+    sdr_sniper = {n for n in sdr_nomes if colaboradores.get(n, {}).get("subarea") == SQUAD_SDR}
+    ids_excl = {uid_por_nome[n] for n in EXCLUIDOS_PAINEL if n in uid_por_nome}
+    ids_sniper = ({uid_por_nome[n] for n in sdr_sniper if n in uid_por_nome} | set(lider_agenda_ids)) - ids_excl
+    ini, fim = dt.date(ano, mes, 1), dt.date(ano, mes, calendar.monthrange(ano, mes)[1])
+    m6 = _m6.carregar_periodo(ini, fim)
+    por_resp = _m6.reunioes_validadas(m6["atividades"], ini, fim, deals_validados=m6["deals_validados"],
+                                      dono_do_deal=m6["dono_do_deal"], sdr_ids=sdr_ids, lideranca_ids=lideranca_ids,
+                                      lideranca_que_agenda_ids=lider_agenda_ids)
+    val = {r: v for r, v in por_resp.items() if r in ids_sniper}
+    total = sum(len(v) for v in val.values())
+    dia = lambda alvo: sum(1 for v in val.values() for a in v if _fuso.atividade_dia(a) == alvo)
+    meta_reu = sum(metas[n]["meta_reu"] for n in sdr_sniper)
+    opcoes_q = _pd.opcoes_campo(_campo("qualificador"))
+    ganhos_sdr = _m4.ganhos_por_sdr(validos, opcoes_q)
+    nomes_fin = sdr_sniper | {nome_por_id[i] for i in ids_sniper if i in nome_por_id}
+    realizado_fin = sum(_m2.multiplicador(l) for q, l in ganhos_sdr.items() if q in nomes_fin)
+    meta_fin = sum(metas[n]["meta_fin"] for n in sdr_sniper)
+    pct_reu = _m6.pct_reunioes(total, meta_reu)
+    pct_fin = _m3.atingimento(realizado_fin, meta_fin)
+    pct_final = _m7.pct_final(pct_reu, pct_fin, ini)
+    return {"reunioes": {"realizado": total, "meta": meta_reu, "hoje": dia(hoje), "ontem": dia(ontem),
+                         "pct": round(pct_reu, 1) if pct_reu is not None else None},
+            "financeiro": {"realizado_multi": round(realizado_fin, 2), "meta": round(meta_fin, 2),
+                           "pct": round(pct_fin, 1) if pct_fin is not None else None},
+            "pct_final": round(pct_final, 1) if pct_final is not None else None}
+
+
+def _cv2_por_closer(ano, mes, hoje, colaboradores, metas, users_map):
+    """CV2 por closer do Olympus: das reuniões FEITAS do closer no mês (RC1), quantos negócios estão ganhos hoje.
+    Duas versões lado a lado: 'todas' e 'só validadas' (sai a reunião cujo deal tem 'Reunião Validada?' = Não)."""
+    from crn.regras._atividades import do_tipo
+    from crn.base.texto import responsavel_id
+    ini = dt.date(ano, mes, 1)
+    fim = min(hoje, dt.date(ano, mes, calendar.monthrange(ano, mes)[1]))
+    uid_por_nome = {norm(n): i for i, n in users_map.items()}
+    closers = {n: uid_por_nome[n] for n, m in metas.items()
+               if m.get("papel") == "closer" and n in uid_por_nome and colaboradores.get(n, {}).get("subarea") == "mgm"}
+    atividades = _pd.atividades_do_periodo(ini, fim, tipos=["meeting"], done=True)
+    reunioes = do_tipo(atividades, ["reuniao"], ini, fim, so_feitas=True, responsaveis=set(closers.values()), sem_ia=True)
+    deals = {d["id"]: d for d in _pd.deals_por_ids({a["deal_id"] for a in reunioes if a.get("deal_id")})}
+    status = {i: d.get("status") for i, d in deals.items()}
+    nao_validado = {i for i, d in deals.items() if _m6.status_validacao(d) == "nao"}
+    por_resp = {}
+    for a in reunioes:
+        por_resp.setdefault(responsavel_id(a), []).append(a)
+
+    def duas(lista):
+        return {"todas": _cv2.conversao(lista, status),
+                "validadas": _cv2.conversao([a for a in lista if a.get("deal_id") not in nao_validado], status)}
+    linhas = []
+    for n, uid in closers.items():
+        lista = por_resp.get(uid, [])
+        if lista:
+            linhas.append({"nome": colaboradores[n]["nome_exibicao"], "squad": "Olympus", **duas(lista)})
+    linhas.sort(key=lambda x: -(x["validadas"]["pct"] or 0))
+    return {"closers": linhas, "total": duas(reunioes),
+            "periodo": f"{ini.strftime('%d/%m')} a {fim.strftime('%d/%m/%Y')}"}
+
+
+def montar_taxas(ano_param, mes_param):
     hoje = hoje_brt()
     ano, mes = ano_param or hoje.year, mes_param or hoje.month
-    ontem = dia_util_anterior(hoje, carregar_feriados())
-    return {"metas_board_academy": montar_metas_board_academy(ano, mes, hoje, ontem)}
+    ano, mes, colaboradores, metas, aviso = carregar_mes_com_fallback(ano, mes)
+    users_map = pd_users()
+    feriados = carregar_feriados()
+    e_mes_atual = (ano, mes) == (hoje.year, hoje.month)
+    ontem = dia_util_anterior(hoje, feriados)
+    du = calcular_dias_uteis(ano, mes, feriados, hoje if e_mes_atual else dt.date(ano, mes, calendar.monthrange(ano, mes)[1]))
+
+    leads = _leads_do_mes(ano, mes, hoje, ontem)
+    oly = _ganhos_olympus(ano, mes, colaboradores, users_map)
+    meta_oly = _meta_financeira_squad("mgm", colaboradores, metas)           # A1/J2: Metas, só Closers/IS do Olympus (Colab)
+    mtd = _t1.mtd(oly["multi"], meta_oly, du["total"], du["passados"])
+    sniper = _sniper_taxas(ano, mes, hoje, ontem, colaboradores, metas, users_map, oly["validos"])
+    meta_reu = sniper["reunioes"]["meta"]
+    mtd_reu = _t1.mtd(sniper["reunioes"]["realizado"], meta_reu, du["total"], du["passados"])
+    ritmo = round(safe_div(du["passados"], du["total"]) * 100, 1) if e_mes_atual and du.get("total") else None
+
+    resultado = {
+        "mes": mes, "ano": ano, "aviso": aviso, "e_mes_atual": e_mes_atual, "ritmo_esperado_pct": ritmo,
+        "olympus": {
+            "meta": round(meta_oly, 2), "meta_mtd": round(mtd["meta_mtd"], 2),
+            "multi": round(oly["multi"], 2), "bruto": round(oly["bruto"], 2),
+            "pct_multi": round(safe_div(oly["multi"], meta_oly) * 100, 1) if meta_oly else None,
+            "pct_bruto": round(safe_div(oly["bruto"], meta_oly) * 100, 1) if meta_oly else None,
+            "pct_mtd": round(mtd["pct"], 1) if mtd["pct"] is not None else None,
+            "ganhos": oly["qtd"], "por_produto": oly["por_produto"],
+        },
+        "sniper": {**sniper, "reunioes_pct_mtd": round(mtd_reu["pct"], 1) if mtd_reu["pct"] is not None else None},
+        "leads": {"mes": leads["total"]["mes"], "por_funil": leads["por_funil"], "por_produto": leads["por_produto"],
+                  "inconsistentes": leads["inconsistentes"]},
+        "hoje_ontem": {"hoje": leads["total"]["hoje"], "ontem": leads["total"]["ontem"], "ontem_data": ontem.strftime("%d/%m")} if e_mes_atual else None,
+        "conversao_reuniao": _cv2_por_closer(ano, mes, hoje, colaboradores, metas, users_map),
+        "carimbo": {"crn_versao": crn.versao(),
+                    "recorte": "Squads Sniper e Olympus (Colab do mês) · leads dos funis Sniper e Olympus",
+                    "metas": "planilha Metas × Colab do mês: Olympus = meta financeira dos closers (A1/J2); Sniper = meta de reuniões dos SDRs (R2)",
+                    "leads": "universo LD1 (filtro de leads), eixo: data da última aplicação · tipo LD2 · MQL MQ1 · conexão CX2 · produto LN-L/CS-L/PF-L",
+                    "ganhos": "ganhos válidos do mês pela data de ganho (M1) · bruto M2-B · c/ multiplicador M2-M · reuniões validadas M6 · % final Sniper M7-M",
+                    "atualizado": _fuso.agora_brasil().strftime("%d/%m/%Y %H:%M")},
+    }
+    return {"taxas": resultado}
+
+
+def round_dict(d):
+    return {k: (round(v, 2) if isinstance(v, float) else v) for k, v in d.items()}
+
 
 
 def montar_closers(ano_param, mes_param):
@@ -1583,37 +1541,6 @@ def montar_atingimento_historico(ano, mes, dia_inicio, dia_fim):
         por_dia.append(linha)
 
     return {"ano": ano, "mes": mes, "por_dia": por_dia}
-
-
-def montar_historico_mql_ganhos_real(ano):
-    """Só cálculo (não vai pro painel) — soma MQL e Ganhos por produto mês a mês
-    (Jan a Jun) e calcula a taxa real MQL->Ganho e quantos MQL's por venda."""
-    totais_mql = {}
-    totais_ganhos = {}
-    por_mes = []
-    for mes in range(1, 7):
-        dados = montar_metas_board_academy(ano, mes, dt.date(ano, mes, 15), dt.date(ano, mes, 14))
-        g = dados["no_mes_geral"]
-        por_mes.append({
-            "mes": mes,
-            "mql_por_produto": g["mql_por_produto"],
-            "ganhos_por_produto": g["ganhos_por_produto"],
-        })
-        for p, v in g["mql_por_produto"].items():
-            totais_mql[p] = totais_mql.get(p, 0) + v
-        for p, v in g["ganhos_por_produto"].items():
-            totais_ganhos[p] = totais_ganhos.get(p, 0) + v
-
-    taxas = {}
-    for p in sorted(set(list(totais_mql.keys()) + list(totais_ganhos.keys()))):
-        mql = totais_mql.get(p, 0)
-        ganhos = totais_ganhos.get(p, 0)
-        taxa_pct = round(safe_div(ganhos, mql) * 100, 2) if mql else None
-        mqls_por_venda = round(safe_div(mql, ganhos), 1) if ganhos else None
-        taxas[p] = {"mql_total": mql, "ganhos_total": ganhos, "taxa_conversao_pct": taxa_pct, "mqls_por_venda": mqls_por_venda}
-
-    return {"ano": ano, "por_mes": por_mes, "totais_mql_por_produto": totais_mql,
-            "totais_ganhos_por_produto": totais_ganhos, "taxas_reais_por_produto": taxas}
 
 
 def _papel_colaborador(nome_dono, colaboradores):
@@ -2631,13 +2558,13 @@ class handler(BaseHTTPRequestHandler):
             mes_param = int(query["mes"][0]) if "mes" in query else None
             ano_param = int(query["ano"][0]) if "ano" in query else None
 
-            # Segmentação por equipe: tudo exige login. metas_ba/históricos = só admin; closers = admin e olympus.
+            # Segmentação por equipe: tudo exige login. taxas/históricos = só admin; closers = admin e olympus.
             sessao = sessao_da_requisicao(self.headers)
             papel_sessao = sessao["papel"] if sessao else None
             negado = None
             if papel_sessao is None:
                 negado = (401, "Login necessário.")
-            elif rota in ("metas_ba", "historico_mql_ganhos", "atingimento_historico") and papel_sessao != "admin":
+            elif rota in ("taxas", "atingimento_historico") and papel_sessao != "admin":
                 negado = (403, "Sem acesso a esta aba.")
             elif rota in ("closers", "perdidos_reunioes", "ganhos", "ganhos_xlsx", "forecast_detalhe") and papel_sessao not in ("admin", "olympus"):
                 negado = (403, "Sem acesso a esta aba.")
@@ -2650,8 +2577,8 @@ class handler(BaseHTTPRequestHandler):
                 self.wfile.write(body)
                 return
 
-            if rota == "metas_ba":
-                payload = montar_resposta_metas_ba(mes_param, ano_param)
+            if rota == "taxas":
+                payload = montar_taxas(ano_param, mes_param)
                 body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
                 self.send_response(200)
                 self.send_header("Content-Type", "application/json; charset=utf-8")
@@ -2714,16 +2641,6 @@ class handler(BaseHTTPRequestHandler):
 
             if rota == "closers":
                 payload = montar_closers(ano_param, mes_param)
-                body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
-                self.send_response(200)
-                self.send_header("Content-Type", "application/json; charset=utf-8")
-                self.send_header("Access-Control-Allow-Origin", "*")
-                self.end_headers()
-                self.wfile.write(body)
-                return
-
-            if rota == "historico_mql_ganhos":
-                payload = montar_historico_mql_ganhos_real(ano_param or 2026)
                 body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
                 self.send_response(200)
                 self.send_header("Content-Type", "application/json; charset=utf-8")
