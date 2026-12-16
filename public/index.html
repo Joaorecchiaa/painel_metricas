@@ -1455,31 +1455,44 @@ function linhaMotivoSimplesBA(nome, valor1, rotulo1, valor2, rotulo2) {
     </div>`;
 }
 
+let TAXAS_ESTADO = {};
+async function buscarTaxasParte(rota, chave) {
+  const params = new URLSearchParams({ route: rota, mes: document.getElementById("seletorMes").value, ano: document.getElementById("seletorAno").value });
+  const resp = await fetch(`${API_URL}?${params.toString()}`, { cache: "no-store", headers: authHeaders() });
+  const txt = await resp.text();
+  let data;
+  try { data = JSON.parse(txt); } catch (e) { throw new Error(resp.status === 504 || /timeout|FUNCTION_INVOCATION/i.test(txt) ? "tempo esgotado no servidor" : `resposta inválida do servidor (${resp.status})`); }
+  if (data.erro) throw new Error(data.erro);
+  return data[chave];
+}
+
 async function carregarTaxas() {
   const btn = document.getElementById("btnAtualizarTaxas");
   const carregando = document.getElementById("taxasCarregando");
   const conteudo = document.getElementById("taxasConteudo");
   btn.disabled = true; btn.textContent = "Carregando...";
-  carregando.style.display = ""; carregando.textContent = "Carregando (pode levar alguns segundos — leads do mês, ganhos e reuniões)...";
+  carregando.style.display = ""; carregando.textContent = "Carregando metas, ganhos e reuniões...";
   conteudo.style.display = "none";
-  try {
-    const params = new URLSearchParams({ route: "taxas", mes: document.getElementById("seletorMes").value, ano: document.getElementById("seletorAno").value });
-    const resp = await fetch(`${API_URL}?${params.toString()}`, { cache: "no-store", headers: authHeaders() });
-    const data = await resp.json();
-    if (data.erro) throw new Error(data.erro);
-    renderizarTaxas(data.taxas);
-    taxasCarregada = true;
-    carregando.style.display = "none"; conteudo.style.display = "";
-  } catch (e) {
-    carregando.textContent = "Erro ao carregar: " + e.message;
-  } finally {
-    btn.disabled = false; btn.textContent = "Atualizar";
-  }
+  TAXAS_ESTADO = { base: null, leads: null, cv2: null, erros: {} };
+  const partes = [["taxas", "taxas", "base"], ["taxas_leads", "taxas_leads", "leads"], ["taxas_cv2", "taxas_cv2", "cv2"]];
+  let pendentes = partes.length;
+  const fim = () => { if (--pendentes === 0) { btn.disabled = false; btn.textContent = "Atualizar"; taxasCarregada = true; } };
+  partes.forEach(([rota, chave, slot]) => {
+    buscarTaxasParte(rota, chave).then(d => { TAXAS_ESTADO[slot] = d; }).catch(e => { TAXAS_ESTADO.erros[slot] = e.message; })
+      .finally(() => {
+        const e = TAXAS_ESTADO;
+        if (e.base) { carregando.style.display = "none"; conteudo.style.display = ""; renderizarTaxas({ ...e.base, leads: e.leads && e.leads.leads, hoje_ontem: e.leads && e.leads.hoje_ontem, conversao_reuniao: e.cv2, _erros: e.erros, _pendentes: pendentes - 1 }); }
+        else if (e.erros.base) { carregando.style.display = ""; carregando.textContent = "Erro ao carregar: " + e.erros.base; }
+        fim();
+      });
+  });
 }
 
 function renderizarTaxas(t) {
   if (!t) return;
-  const m = fmtMoedaBA, o = t.olympus, sn = t.sniper, ld = t.leads;
+  const m = fmtMoedaBA, o = t.olympus, sn = t.sniper;
+  const falta = (slot, rot) => t._erros && t._erros[slot] ? `Erro em ${rot}: ${t._erros[slot]}` : "carregando...";
+  const ld = t.leads || { mes: { leads: "…", mql: "…", novos: 0, reaplicados: 0, pct_mql: null, conexao: null }, por_funil: {}, por_produto: {}, inconsistentes: 0, _vazio: true };
   document.getElementById("taxasAviso").textContent = t.aviso || "";
   const pct = v => v == null ? "—" : fmtPctBA(v);
   const card = (rot, valor, pctv, sub) => `<div class="perdidos-resumo-card"><div class="rotulo">${rot}</div><div class="valor" style="font-size:18px;">${valor}${pctv == null ? "" : ` <span class="pill ${pillClasseBA(pctv)}" style="font-size:10px;">${fmtPctBA(pctv)}</span>`}</div><div style="font-size:11px; color:var(--muted); margin-top:4px;">${sub}</div></div>`;
@@ -1511,7 +1524,7 @@ function renderizarTaxas(t) {
 
   // ---- Blocos de detalhe ----
   const lin = (nome, d) => `<div class="ba-linha"><span class="ba-nome">${nome}</span><span class="ba-metrica">Leads: <strong>${d.leads}</strong></span><span class="ba-metrica">MQL: <strong>${d.mql}</strong> (${pct(d.pct_mql)})</span><span class="ba-metrica">Conexão: <strong>${pct(d.conexao)}</strong></span><span class="ba-metrica">Novos: <strong>${d.novos}</strong></span><span class="ba-metrica">Reaplic.: <strong>${d.reaplicados}</strong></span></div>`;
-  document.getElementById("taxasMqlProduto").innerHTML = `<div class="papel-titulo">Leads, MQL e conexão por funil</div>` +
+  document.getElementById("taxasMqlProduto").innerHTML = `<div class="papel-titulo">Leads, MQL e conexão por funil</div>` + (ld._vazio ? `<div style="font-size:12px;color:var(--muted)">${falta("leads", "leads")}</div>` : "") +
     Object.keys(ld.por_funil).map(f => lin(f, ld.por_funil[f])).join("");
   document.getElementById("taxasLeadsProduto").innerHTML = `<div class="papel-titulo">Leads, MQL e conexão por produto (campanha)</div>` +
     Object.keys(ld.por_produto).map(p => lin(p, ld.por_produto[p])).join("");
@@ -1521,7 +1534,8 @@ function renderizarTaxas(t) {
 
   // ---- Hoje / Ontem ----
   const ho = t.hoje_ontem;
-  document.getElementById("taxasHojeOntemBloco").style.display = ho ? "" : "none";
+  document.getElementById("taxasHojeOntemBloco").style.display = ho || ld._vazio ? "" : "none";
+  if (!ho && ld._vazio) document.getElementById("taxasHojeOntem").innerHTML = `<div style="font-size:12px;color:var(--muted)">${falta("leads", "leads")}</div>`;
   if (ho) {
     const c = (rot, a, b) => `<div class="perdidos-resumo-card card-destaque-suave"><div class="rotulo">${rot}</div><div class="valor">${a} <span style="font-size:13px; color:var(--muted);">/ ${b}</span></div></div>`;
     document.getElementById("taxasHojeOntem").innerHTML =
@@ -1532,17 +1546,18 @@ function renderizarTaxas(t) {
   }
 
   // ---- Taxas do mês (só as da CRN) ----
-  const cv = t.conversao_reuniao;
+  const cv = t.conversao_reuniao || { total: { validadas: { pct: null, ganhas: 0, reunioes: 0 }, todas: { pct: null, ganhas: 0, reunioes: 0 } }, closers: [], periodo: "", _vazio: true };
   document.getElementById("taxasGerais").innerHTML =
     card("% MQL (MQ1)", pct(ld.mes.pct_mql), null, "MQL ÷ leads do mês (Sniper + Olympus)") +
     card("Taxa de conexão (CX2)", pct(ld.mes.conexao), null, "leads conectados ÷ leads do mês") +
     card("Reunião → Ganho (só validadas) · Olympus", cv.total.validadas.pct == null ? "—" : fmtPctBA(cv.total.validadas.pct), null, `${cv.total.validadas.ganhas} ganhos de ${cv.total.validadas.reunioes} negócios com reunião (CV2)`) +
     card("Reunião → Ganho (todas) · Olympus", cv.total.todas.pct == null ? "—" : fmtPctBA(cv.total.todas.pct), null, `${cv.total.todas.ganhas} ganhos de ${cv.total.todas.reunioes} negócios com reunião (CV2)`);
 
+  if (cv._vazio) { document.getElementById("taxasCv2Nota").textContent = falta("cv2", "conversão por closer"); document.getElementById("taxasCv2").innerHTML = ""; }
   const cel = x => x.reunioes ? `${x.ganhas} / ${x.reunioes} <b>${fmtPctBA(x.pct)}</b>` : "—";
-  document.getElementById("taxasCv2Nota").textContent =
+  if (!cv._vazio) document.getElementById("taxasCv2Nota").textContent =
     `Reuniões feitas dos closers do Olympus de ${cv.periodo}, cada negócio uma vez por closer; ganho = negócio ganho hoje, em qualquer data. Visão safra: o número sobe com o tempo e não bate com os ganhos do mês. Não é ganhos do mês ÷ reuniões do mês. "Só validadas" tira as reuniões cujo negócio tem "Reunião Validada?" = Não.`;
-  document.getElementById("taxasCv2").innerHTML =
+  if (!cv._vazio) document.getElementById("taxasCv2").innerHTML =
     `<thead><tr><th>Closer</th><th>Squad</th><th>Só validadas (ganhos / negócios)</th><th>Todas (ganhos / negócios)</th></tr></thead><tbody>` +
     cv.closers.map(c => `<tr><td>${c.nome}</td><td>${c.squad}</td><td>${cel(c.validadas)}</td><td>${cel(c.todas)}</td></tr>`).join("") +
     `<tr class="total"><td>TOTAL (negócios distintos)</td><td></td><td>${cel(cv.total.validadas)}</td><td>${cel(cv.total.todas)}</td></tr></tbody>`;
