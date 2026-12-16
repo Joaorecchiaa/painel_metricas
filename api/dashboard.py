@@ -914,7 +914,6 @@ def _nome_base_titulo(titulo):
 
 # ---------- Aba Taxas (só Sniper e Olympus; regras e metas da CRN) ----------
 PIPELINES_TAXAS = {"Sniper": PIPELINE_ID_SNIPER, "Olympus": PIPELINE_ID_OLYMPUS_BA}
-_LEADS_FILTRO_CACHE = {"t": 0.0, "dados": None}
 
 
 def _produto_do_lead(d):
@@ -928,15 +927,20 @@ def _produto_do_lead(d):
     return "Outros"
 
 
-def _universo_leads_ld1():
-    """LD1: deals do filtro de leads da CRN (config filtros.leads). Cache de 10 min."""
-    agora = _time.time()
-    if _LEADS_FILTRO_CACHE["dados"] is not None and agora - _LEADS_FILTRO_CACHE["t"] < 600:
-        return _LEADS_FILTRO_CACHE["dados"]
-    from crn.base.config import filtro as _filtro
-    dados = _pd.deals_do_filtro(_filtro("leads"))
-    _LEADS_FILTRO_CACHE.update(t=agora, dados=dados)
-    return dados
+def _universo_leads_ld1(ano, mes):
+    """Deals dos funis Sniper e Olympus que podem ser lead do mês: abertos + ganhos/perdidos no mês.
+    (Busca leve por funil; o recorte por data da última aplicação vem da LD1 em _leads_do_mes.)"""
+    ini = dt.date(ano, mes, 1)
+    fim = dt.date(ano, mes, calendar.monthrange(ano, mes)[1])
+    desde_iso, ate_iso = f"{ini.isoformat()}T00:00:00Z", f"{fim.isoformat()}T23:59:59Z"
+    vistos, deals = set(), []
+    for pid in PIPELINES_TAXAS.values():
+        for d in (buscar_deals_por_pipeline(pid, "open") + buscar_deals_por_pipeline(pid, "won", desde_iso, ate_iso)
+                  + buscar_deals_por_pipeline(pid, "lost", desde_iso, ate_iso)):
+            if d.get("id") not in vistos:
+                vistos.add(d.get("id"))
+                deals.append(d)
+    return deals
 
 
 def _leads_do_mes(ano, mes, hoje, ontem):
@@ -951,7 +955,7 @@ def _leads_do_mes(ano, mes, hoje, ontem):
     out = {"total": {"mes": zera(), "hoje": zera(), "ontem": zera()}, "inconsistentes": 0,
            "por_funil": {f: zera() for f in PIPELINES_TAXAS},
            "por_produto": {p: zera() for p in ("PFCC", "LEAN", "CES", "Outros")}}
-    for d in _universo_leads_ld1():
+    for d in _universo_leads_ld1(ano, mes):
         funil = por_id.get(d.get("pipeline_id"))
         if not funil:
             continue
@@ -1071,26 +1075,28 @@ def _cv2_por_closer(ano, mes, hoje, colaboradores, metas, users_map):
             "periodo": f"{ini.strftime('%d/%m')} a {fim.strftime('%d/%m/%Y')}"}
 
 
-def montar_taxas(ano_param, mes_param):
+def _taxas_base(ano_param, mes_param):
     hoje = hoje_brt()
     ano, mes = ano_param or hoje.year, mes_param or hoje.month
     ano, mes, colaboradores, metas, aviso = carregar_mes_com_fallback(ano, mes)
-    users_map = pd_users()
     feriados = carregar_feriados()
     e_mes_atual = (ano, mes) == (hoje.year, hoje.month)
     ontem = dia_util_anterior(hoje, feriados)
-    du = calcular_dias_uteis(ano, mes, feriados, hoje if e_mes_atual else dt.date(ano, mes, calendar.monthrange(ano, mes)[1]))
+    return hoje, ano, mes, colaboradores, metas, aviso, feriados, e_mes_atual, ontem
 
-    leads = _leads_do_mes(ano, mes, hoje, ontem)
+
+def montar_taxas(ano_param, mes_param):
+    """Parte 1 (rápida): metas (Colab × Metas), receita do Olympus, reuniões e % final do Sniper."""
+    hoje, ano, mes, colaboradores, metas, aviso, feriados, e_mes_atual, ontem = _taxas_base(ano_param, mes_param)
+    users_map = pd_users()
+    du = calcular_dias_uteis(ano, mes, feriados, hoje if e_mes_atual else dt.date(ano, mes, calendar.monthrange(ano, mes)[1]))
     oly = _ganhos_olympus(ano, mes, colaboradores, users_map)
     meta_oly = _meta_financeira_squad("mgm", colaboradores, metas)           # A1/J2: Metas, só Closers/IS do Olympus (Colab)
     mtd = _t1.mtd(oly["multi"], meta_oly, du["total"], du["passados"])
     sniper = _sniper_taxas(ano, mes, hoje, ontem, colaboradores, metas, users_map, oly["validos"])
-    meta_reu = sniper["reunioes"]["meta"]
-    mtd_reu = _t1.mtd(sniper["reunioes"]["realizado"], meta_reu, du["total"], du["passados"])
+    mtd_reu = _t1.mtd(sniper["reunioes"]["realizado"], sniper["reunioes"]["meta"], du["total"], du["passados"])
     ritmo = round(safe_div(du["passados"], du["total"]) * 100, 1) if e_mes_atual and du.get("total") else None
-
-    resultado = {
+    return {"taxas": {
         "mes": mes, "ano": ano, "aviso": aviso, "e_mes_atual": e_mes_atual, "ritmo_esperado_pct": ritmo,
         "olympus": {
             "meta": round(meta_oly, 2), "meta_mtd": round(mtd["meta_mtd"], 2),
@@ -1101,18 +1107,31 @@ def montar_taxas(ano_param, mes_param):
             "ganhos": oly["qtd"], "por_produto": oly["por_produto"],
         },
         "sniper": {**sniper, "reunioes_pct_mtd": round(mtd_reu["pct"], 1) if mtd_reu["pct"] is not None else None},
-        "leads": {"mes": leads["total"]["mes"], "por_funil": leads["por_funil"], "por_produto": leads["por_produto"],
-                  "inconsistentes": leads["inconsistentes"]},
-        "hoje_ontem": {"hoje": leads["total"]["hoje"], "ontem": leads["total"]["ontem"], "ontem_data": ontem.strftime("%d/%m")} if e_mes_atual else None,
-        "conversao_reuniao": _cv2_por_closer(ano, mes, hoje, colaboradores, metas, users_map),
+        "ontem_data": ontem.strftime("%d/%m"),
         "carimbo": {"crn_versao": crn.versao(),
                     "recorte": "Squads Sniper e Olympus (Colab do mês) · leads dos funis Sniper e Olympus",
                     "metas": "planilha Metas × Colab do mês: Olympus = meta financeira dos closers (A1/J2); Sniper = meta de reuniões dos SDRs (R2)",
-                    "leads": "universo LD1 (filtro de leads), eixo: data da última aplicação · tipo LD2 · MQL MQ1 · conexão CX2 · produto LN-L/CS-L/PF-L",
+                    "leads": "eixo: data da última aplicação (LD1) · tipo LD2 · MQL MQ1 · conexão CX2 · produto LN-L/CS-L/PF-L",
                     "ganhos": "ganhos válidos do mês pela data de ganho (M1) · bruto M2-B · c/ multiplicador M2-M · reuniões validadas M6 · % final Sniper M7-M",
                     "atualizado": _fuso.agora_brasil().strftime("%d/%m/%Y %H:%M")},
-    }
-    return {"taxas": resultado}
+    }}
+
+
+def montar_taxas_leads(ano_param, mes_param):
+    """Parte 2: leads, MQL, conexão, hoje/ontem (Sniper + Olympus)."""
+    hoje, ano, mes, _c, _m, _a, _f, e_mes_atual, ontem = _taxas_base(ano_param, mes_param)
+    leads = _leads_do_mes(ano, mes, hoje, ontem)
+    return {"taxas_leads": {
+        "leads": {"mes": leads["total"]["mes"], "por_funil": leads["por_funil"], "por_produto": leads["por_produto"],
+                  "inconsistentes": leads["inconsistentes"]},
+        "hoje_ontem": {"hoje": leads["total"]["hoje"], "ontem": leads["total"]["ontem"], "ontem_data": ontem.strftime("%d/%m")} if e_mes_atual else None,
+    }}
+
+
+def montar_taxas_cv2(ano_param, mes_param):
+    """Parte 3: conversão reunião → ganho por closer do Olympus (CV2)."""
+    hoje, ano, mes, colaboradores, metas, _a, _f, _e, _o = _taxas_base(ano_param, mes_param)
+    return {"taxas_cv2": _cv2_por_closer(ano, mes, hoje, colaboradores, metas, pd_users())}
 
 
 def round_dict(d):
@@ -2564,7 +2583,7 @@ class handler(BaseHTTPRequestHandler):
             negado = None
             if papel_sessao is None:
                 negado = (401, "Login necessário.")
-            elif rota in ("taxas", "atingimento_historico") and papel_sessao != "admin":
+            elif rota in ("taxas", "taxas_leads", "taxas_cv2", "atingimento_historico") and papel_sessao != "admin":
                 negado = (403, "Sem acesso a esta aba.")
             elif rota in ("closers", "perdidos_reunioes", "ganhos", "ganhos_xlsx", "forecast_detalhe") and papel_sessao not in ("admin", "olympus"):
                 negado = (403, "Sem acesso a esta aba.")
@@ -2577,8 +2596,8 @@ class handler(BaseHTTPRequestHandler):
                 self.wfile.write(body)
                 return
 
-            if rota == "taxas":
-                payload = montar_taxas(ano_param, mes_param)
+            if rota in ("taxas", "taxas_leads", "taxas_cv2"):
+                payload = {"taxas": montar_taxas, "taxas_leads": montar_taxas_leads, "taxas_cv2": montar_taxas_cv2}[rota](ano_param, mes_param)
                 body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
                 self.send_response(200)
                 self.send_header("Content-Type", "application/json; charset=utf-8")
