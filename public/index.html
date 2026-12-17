@@ -525,7 +525,7 @@
   .fc-neg-nome { flex: 1 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .fc-neg-dia { color: var(--muted); flex: 0 0 auto; }
   .fc-neg-valor { flex: 0 0 auto; text-align: right; min-width: 90px; } .fc-neg-valor i { color: var(--muted); font-style: normal; font-size: 10px; }
-  #taxasCv2 th, #taxasCv2 td { text-align: right; } #taxasCv2 th:first-child, #taxasCv2 td:first-child, #taxasCv2 th:nth-child(2), #taxasCv2 td:nth-child(2) { text-align: left; }
+  #taxasCv2 th, #taxasCv2 td { text-align: right; } #taxasCv2 th:first-child, #taxasCv2 td:first-child, 
   .fc-qtd { color: var(--muted); font-size: 10px; }
   table.fct td.fc-real { color: #15803d; } table.fct td.fc-perda { color: #b91c1c; } table.fct td.fc-media { font-weight: 700; }
   table.fct tr.pai { cursor: pointer; font-weight: 600; }
@@ -556,7 +556,7 @@
   table.vd .c-hora { width: 80px; }
   #ganhosLista table.vd .c-hora { width: 125px; white-space: nowrap; }
   #ganhosLista table.vd .c-prod { width: 15%; }
-  #ganhosLista table.vd .c-ws { width: 82px; text-align: center; }
+  #ganhosLista table.vd .c-ws { width: 100px; min-width: 100px; text-align: center; white-space: nowrap; }
   table.vd .c-val { width: 150px; text-align: right; }
   table.vd td.c-neg { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   table.vd td.c-neg a { margin-right: 8px; }
@@ -770,13 +770,17 @@
   <div id="taxasCarregando" class="status-vazio" style="padding:20px 0;">Clique em "Taxas" pra carregar (consulta pesada — só busca quando você abre a aba)</div>
   <div id="taxasConteudo" style="display:none;">
     <div id="taxasAviso" style="font-size:12px; color:#b45309; margin-bottom:6px;"></div>
+    <div style="display:flex; gap:8px; align-items:center; margin:4px 0 10px; flex-wrap:wrap;">
+      <span style="font-size:12px; color:var(--muted);">Visão dos negócios:</span>
+      <button id="btnVisaoTodos" onclick="taxasVisao('todos')">Todos</button>
+      <button id="btnVisaoCriados" onclick="taxasVisao('criados')">Criados no mês</button>
+      <span id="taxasVisaoNota" style="font-size:11px; color:var(--muted);"></span>
+    </div>
 
     <h2 class="titulo-tabela titulo-ba-destaque">QUANTO ESTAMOS DA META</h2>
     <div id="taxasCards" class="perdidos-resumo"></div>
     <div id="taxasAlerta" class="perdidos-bloqueado" style="text-align:left; margin-top:12px;"></div>
     <div id="taxasMqlProduto" class="bloco-ba" style="margin-top:12px;"></div>
-    <div id="taxasLeadsProduto" class="bloco-ba" style="margin-top:12px;"></div>
-    <div id="taxasGanhosProduto" class="bloco-ba" style="margin-top:12px;"></div>
 
     <div id="taxasHojeOntemBloco">
       <h2 class="titulo-tabela titulo-ba-destaque">HOJE / ONTEM</h2>
@@ -785,7 +789,7 @@
 
     <h2 class="titulo-tabela titulo-ba-destaque">TAXAS DO MÊS (CRN)</h2>
     <div id="taxasGerais" class="perdidos-resumo"></div>
-    <div class="papel-titulo" style="margin-top:16px;">Conversão de reunião → ganho, por closer (CV2)</div>
+    <div class="papel-titulo" style="margin-top:16px;">Closers do Olympus · qualificação, conversão e ganhos</div>
     <div id="taxasCv2Nota" style="font-size:11px; color:var(--muted); margin:2px 0 8px;"></div>
     <div class="tabela-wrap"><table class="fct" id="taxasCv2"></table></div>
     <div id="taxasCarimbo" style="font-size:11px; color:var(--muted); margin-top:10px;"></div>
@@ -1481,23 +1485,33 @@ async function carregarTaxas() {
     buscarTaxasParte(rota, chave).then(d => { TAXAS_ESTADO[slot] = d; }).catch(e => { TAXAS_ESTADO.erros[slot] = e.message; })
       .finally(() => {
         const e = TAXAS_ESTADO;
-        if (e.base) { carregando.style.display = "none"; conteudo.style.display = ""; renderizarTaxas({ ...e.base, leads: e.leads && e.leads.leads, hoje_ontem: e.leads && e.leads.hoje_ontem, conversao_reuniao: e.cv2, _erros: e.erros, _pendentes: pendentes - 1 }); }
+        if (e.base) { carregando.style.display = "none"; conteudo.style.display = ""; renderizarTaxas({ ...e.base, leads: e.leads, conversao_reuniao: e.cv2, _erros: e.erros, _pendentes: pendentes - 1 }); }
         else if (e.erros.base) { carregando.style.display = ""; carregando.textContent = "Erro ao carregar: " + e.erros.base; }
         fim();
       });
   });
 }
 
+let TAXAS_VISAO = "todos", TAXAS_ULTIMO = null;
+function taxasVisao(v) { TAXAS_VISAO = v; if (TAXAS_ULTIMO) renderizarTaxas(TAXAS_ULTIMO); }
+
 function renderizarTaxas(t) {
   if (!t) return;
+  TAXAS_ULTIMO = t;
+  const V = TAXAS_VISAO;
+  document.getElementById("btnVisaoTodos").style.fontWeight = V === "todos" ? "700" : "400";
+  document.getElementById("btnVisaoCriados").style.fontWeight = V === "criados" ? "700" : "400";
+  document.getElementById("taxasVisaoNota").textContent = V === "todos"
+    ? "Todos: negócios de qualquer data de criação." : "Criados no mês: só negócios cuja data de criação é neste mês (reaplicados com criação antiga ficam de fora).";
   const m = fmtMoedaBA, o = t.olympus, sn = t.sniper;
   const falta = (slot, rot) => t._erros && t._erros[slot] ? `Erro em ${rot}: ${t._erros[slot]}` : "carregando...";
-  const ld = t.leads || { mes: { leads: "…", mql: "…", novos: 0, reaplicados: 0, pct_mql: null, conexao: null }, por_funil: {}, por_produto: {}, inconsistentes: 0, _vazio: true };
+  const L = t.leads && t.leads.visoes ? t.leads.visoes[V] : null;
+  const ld = L ? { mes: L.mes, por_funil: L.por_funil, inconsistentes: t.leads.inconsistentes, ho: L.hoje_ontem }
+             : { mes: { leads: "…", mql: "…", novos: 0, reaplicados: 0, pct_mql: null, conexao: null }, por_funil: {}, inconsistentes: 0, ho: null, _vazio: true };
   document.getElementById("taxasAviso").textContent = t.aviso || "";
   const pct = v => v == null ? "—" : fmtPctBA(v);
   const card = (rot, valor, pctv, sub) => `<div class="perdidos-resumo-card"><div class="rotulo">${rot}</div><div class="valor" style="font-size:18px;">${valor}${pctv == null ? "" : ` <span class="pill ${pillClasseBA(pctv)}" style="font-size:10px;">${fmtPctBA(pctv)}</span>`}</div><div style="font-size:11px; color:var(--muted); margin-top:4px;">${sub}</div></div>`;
 
-  // ---- Quanto estamos da meta (metas = Colab × Metas) ----
   document.getElementById("taxasCards").innerHTML =
     card("Olympus · receita c/ multiplicador", m(o.multi), o.pct_multi, `Meta do mês: ${m(o.meta)} · deveria estar em ${m(o.meta_mtd)} hoje`) +
     card("Olympus · receita bruta", m(o.bruto), o.pct_bruto, "% sobre a mesma meta (aproximação)") +
@@ -1507,33 +1521,23 @@ function renderizarTaxas(t) {
     card("Leads (Sniper + Olympus)", ld.mes.leads, null, `${ld.mes.novos} novos · ${ld.mes.reaplicados} reaplicados${ld.inconsistentes ? ` · ${ld.inconsistentes} inconsistentes` : ""}`) +
     card("MQL (Sniper + Olympus)", ld.mes.mql, null, `${pct(ld.mes.pct_mql)} dos leads · sem meta na CRN`);
 
-  // ---- Alerta: ponto crítico (só o que tem meta na planilha) ----
   const etapas = [{ nome: "Receita do Olympus (c/ multiplicador)", pct: o.pct_multi }, { nome: "Reuniões validadas do Sniper", pct: sn.reunioes.pct }].filter(e => e.pct != null).sort((a, b) => a.pct - b.pct);
   const ritmo = t.ritmo_esperado_pct;
-  let txt = "";
-  let critico = false;
+  let txt = "", critico = false;
   if (etapas.length) {
     const pior = etapas[0];
     critico = ritmo != null && pior.pct < ritmo * 0.7;
-    txt = `O ponto mais atrasado em relação à meta é <strong>${pior.nome}</strong> (${fmtPctBA(pior.pct)} da meta do mês`;
-    txt += ritmo != null ? `; pelo calendário já deveríamos estar em ${fmtPctBA(ritmo)}).` : ").";
+    txt = `O ponto mais atrasado em relação à meta é <strong>${pior.nome}</strong> (${fmtPctBA(pior.pct)} da meta do mês` + (ritmo != null ? `; pelo calendário já deveríamos estar em ${fmtPctBA(ritmo)}).` : ").");
   } else txt = "Sem meta cadastrada nas planilhas para este mês.";
   const el = document.getElementById("taxasAlerta");
   el.innerHTML = `<div>${critico ? "🚨 <strong>Ponto crítico.</strong> " : "📍 "}${txt}</div>`;
   el.style.borderColor = critico ? "#b91c1c" : ""; el.style.background = critico ? "#fef2f2" : "";
 
-  // ---- Blocos de detalhe ----
   const lin = (nome, d) => `<div class="ba-linha"><span class="ba-nome">${nome}</span><span class="ba-metrica">Leads: <strong>${d.leads}</strong></span><span class="ba-metrica">MQL: <strong>${d.mql}</strong> (${pct(d.pct_mql)})</span><span class="ba-metrica">Conexão: <strong>${pct(d.conexao)}</strong></span><span class="ba-metrica">Novos: <strong>${d.novos}</strong></span><span class="ba-metrica">Reaplic.: <strong>${d.reaplicados}</strong></span></div>`;
   document.getElementById("taxasMqlProduto").innerHTML = `<div class="papel-titulo">Leads, MQL e conexão por funil</div>` + (ld._vazio ? `<div style="font-size:12px;color:var(--muted)">${falta("leads", "leads")}</div>` : "") +
     Object.keys(ld.por_funil).map(f => lin(f, ld.por_funil[f])).join("");
-  document.getElementById("taxasLeadsProduto").innerHTML = `<div class="papel-titulo">Leads, MQL e conexão por produto (campanha)</div>` +
-    Object.keys(ld.por_produto).map(p => lin(p, ld.por_produto[p])).join("");
-  document.getElementById("taxasGanhosProduto").innerHTML = `<div class="papel-titulo">Olympus · ganhos por produto (sem meta)</div>` +
-    Object.keys(o.por_produto).map(p => { const d = o.por_produto[p];
-      return `<div class="ba-linha"><span class="ba-nome">${p}</span><span class="ba-metrica">Ganhos: <strong>${d.ganhos}</strong></span><span class="ba-metrica">Bruto: <strong>${m(d.bruto)}</strong></span><span class="ba-metrica">C/ mult.: <strong>${m(d.multi)}</strong></span></div>`; }).join("");
 
-  // ---- Hoje / Ontem ----
-  const ho = t.hoje_ontem;
+  const ho = ld.ho;
   document.getElementById("taxasHojeOntemBloco").style.display = ho || ld._vazio ? "" : "none";
   if (!ho && ld._vazio) document.getElementById("taxasHojeOntem").innerHTML = `<div style="font-size:12px;color:var(--muted)">${falta("leads", "leads")}</div>`;
   if (ho) {
@@ -1542,25 +1546,32 @@ function renderizarTaxas(t) {
       c("MQLs gerados (hoje / ontem)", ho.hoje.mql, ho.ontem.mql) + c("Leads novos (hoje / ontem)", ho.hoje.novos, ho.ontem.novos) +
       c("Reaplicações (hoje / ontem)", ho.hoje.reaplicados, ho.ontem.reaplicados) + c("Leads no total (hoje / ontem)", ho.hoje.leads, ho.ontem.leads) +
       c("Reuniões validadas Sniper (hoje / ontem)", sn.reunioes.hoje, sn.reunioes.ontem) +
-      `<div style="flex-basis:100%; font-size:11px; color:var(--muted);">"Ontem" = dia útil anterior (${ho.ontem_data}). Leads pela data da última aplicação (Sniper + Olympus).</div>`;
+      `<div style="flex-basis:100%; font-size:11px; color:var(--muted);">"Ontem" = dia útil anterior (${t.leads.ontem_data}). Leads pela data da última aplicação (Sniper + Olympus).</div>`;
   }
 
-  // ---- Taxas do mês (só as da CRN) ----
-  const cv = t.conversao_reuniao || { total: { validadas: { pct: null, ganhas: 0, reunioes: 0 }, todas: { pct: null, ganhas: 0, reunioes: 0 } }, closers: [], periodo: "", _vazio: true };
+  // ---- Taxas do mês + tabela dos closers ----
+  const cv = t.conversao_reuniao;
+  const T = cv && cv.total ? cv.total[V] : null;
+  const cp = x => x && x.pct != null ? fmtPctBA(x.pct) : "—";
   document.getElementById("taxasGerais").innerHTML =
     card("% MQL (MQ1)", pct(ld.mes.pct_mql), null, "MQL ÷ leads do mês (Sniper + Olympus)") +
     card("Taxa de conexão (CX2)", pct(ld.mes.conexao), null, "leads conectados ÷ leads do mês") +
-    card("Reunião → Ganho (só validadas) · Olympus", cv.total.validadas.pct == null ? "—" : fmtPctBA(cv.total.validadas.pct), null, `${cv.total.validadas.ganhas} ganhos de ${cv.total.validadas.reunioes} negócios com reunião (CV2)`) +
-    card("Reunião → Ganho (todas) · Olympus", cv.total.todas.pct == null ? "—" : fmtPctBA(cv.total.todas.pct), null, `${cv.total.todas.ganhas} ganhos de ${cv.total.todas.reunioes} negócios com reunião (CV2)`);
+    (T ? card("Qualificação · Sim + Vazio", pct(T.qual_sim_vazio), null, `${T.sim + T.vazio} de ${T.reunioes} reuniões feitas (painel, não é regra da CRN)`) +
+         card("Qualificação · só Sim", pct(T.qual_sim), null, `${T.sim} de ${T.reunioes} reuniões feitas`) +
+         card("Conversão · só validadas", cp(T.conv_validadas), null, `${T.conv_validadas.ganhas} ganhos de ${T.conv_validadas.reunioes} negócios (CV2)`) +
+         card("Conversão · todas", cp(T.conv_todas), null, `${T.conv_todas.ganhas} ganhos de ${T.conv_todas.reunioes} negócios (CV2)`)
+       : card("Closers", "…", null, falta("cv2", "conversão por closer")));
 
-  if (cv._vazio) { document.getElementById("taxasCv2Nota").textContent = falta("cv2", "conversão por closer"); document.getElementById("taxasCv2").innerHTML = ""; }
-  const cel = x => x.reunioes ? `${x.ganhas} / ${x.reunioes} <b>${fmtPctBA(x.pct)}</b>` : "—";
-  if (!cv._vazio) document.getElementById("taxasCv2Nota").textContent =
-    `Reuniões feitas dos closers do Olympus de ${cv.periodo}, cada negócio uma vez por closer; ganho = negócio ganho hoje, em qualquer data. Visão safra: o número sobe com o tempo e não bate com os ganhos do mês. Não é ganhos do mês ÷ reuniões do mês. "Só validadas" tira as reuniões cujo negócio tem "Reunião Validada?" = Não.`;
-  if (!cv._vazio) document.getElementById("taxasCv2").innerHTML =
-    `<thead><tr><th>Closer</th><th>Squad</th><th>Só validadas (ganhos / negócios)</th><th>Todas (ganhos / negócios)</th></tr></thead><tbody>` +
-    cv.closers.map(c => `<tr><td>${c.nome}</td><td>${c.squad}</td><td>${cel(c.validadas)}</td><td>${cel(c.todas)}</td></tr>`).join("") +
-    `<tr class="total"><td>TOTAL (negócios distintos)</td><td></td><td>${cel(cv.total.validadas)}</td><td>${cel(cv.total.todas)}</td></tr></tbody>`;
+  const tab = document.getElementById("taxasCv2");
+  if (!T) { document.getElementById("taxasCv2Nota").textContent = falta("cv2", "closers"); tab.innerHTML = ""; }
+  else {
+    const conv = x => x.reunioes ? `${x.ganhas} / ${x.reunioes} <b>${fmtPctBA(x.pct)}</b>` : "—";
+    const linhaC = (nome, d, cls) => `<tr${cls ? ` class="${cls}"` : ""}><td>${nome}</td><td>${d.reunioes}</td><td>${d.sim}/${d.vazio}/${d.nao}</td><td><b>${pct(d.qual_sim_vazio)}</b></td><td><b>${pct(d.qual_sim)}</b></td><td>${conv(d.conv_validadas)}</td><td>${conv(d.conv_todas)}</td><td>${d.ganhos.qtd}</td><td>${m(d.ganhos.bruto)}</td><td>${m(d.ganhos.multi)}</td></tr>`;
+    document.getElementById("taxasCv2Nota").textContent =
+      `Reuniões feitas dos closers do Olympus de ${cv.periodo} (visão: ${V === "todos" ? "todos os negócios" : "negócios criados no mês"}). Qualificação = reuniões feitas validadas no campo "Reunião Validada?" ÷ reuniões feitas: "Sim + Vazio" só tira o Não (M6); "só Sim" trata o vazio como não confirmado. É conta do painel, não regra da CRN. Conversão (CV2): ganhos hoje ÷ negócios com reunião feita, em qualquer data de ganho (visão safra). Ganhos = vendas do mês do closer (M1).`;
+    tab.innerHTML = `<thead><tr><th>Closer</th><th>Reuniões feitas</th><th>Sim / Vazio / Não</th><th>Qualif. Sim+Vazio</th><th>Qualif. só Sim</th><th>Conv. só validadas (ganhos / negócios)</th><th>Conv. todas (ganhos / negócios)</th><th>Ganhos do mês</th><th>Bruto</th><th>C/ mult.</th></tr></thead><tbody>` +
+      cv.closers.map(c => linhaC(c.nome, c[V])).join("") + linhaC("TOTAL (negócios distintos na conversão)", T, "total") + `</tbody>`;
+  }
   const k = t.carimbo;
   document.getElementById("taxasCarimbo").textContent = `CRN ${k.crn_versao} · ${k.recorte} · Metas: ${k.metas} · Leads: ${k.leads} · ${k.ganhos} · Atualizado: ${k.atualizado}`;
 }
