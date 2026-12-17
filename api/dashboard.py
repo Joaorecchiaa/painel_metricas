@@ -944,17 +944,18 @@ def _universo_leads_ld1(ano, mes):
 
 
 def _leads_do_mes(ano, mes, hoje, ontem):
-    """Leads do mês (LD1, eixo = data da última aplicação) nos funis Sniper e Olympus.
-    Tipo = LD2 · MQL = MQ1 · produto = LN-L/CS-L/PF-L · conexão = CX2 (mesma lista de leads)."""
+    """Leads do mês (LD1, eixo = data da última aplicação) nos funis Sniper e Olympus, em duas visões:
+    'todos' (qualquer data de criação do negócio) e 'criados' (negócio criado no próprio mês).
+    Tipo = LD2 · MQL = MQ1 · conexão = CX2 (mesma lista de leads)."""
     etapas = _pd.etapas()
     por_id = {v: k for k, v in PIPELINES_TAXAS.items()}
 
     def zera():
         return {"leads": 0, "novos": 0, "reaplicados": 0, "mql": 0, "_lista": []}
 
-    out = {"total": {"mes": zera(), "hoje": zera(), "ontem": zera()}, "inconsistentes": 0,
-           "por_funil": {f: zera() for f in PIPELINES_TAXAS},
-           "por_produto": {p: zera() for p in ("PFCC", "LEAN", "CES", "Outros")}}
+    def visao():
+        return {"total": {"mes": zera(), "hoje": zera(), "ontem": zera()}, "por_funil": {f: zera() for f in PIPELINES_TAXAS}}
+    out = {"todos": visao(), "criados": visao(), "inconsistentes": 0}
     for d in _universo_leads_ld1(ano, mes):
         funil = por_id.get(d.get("pipeline_id"))
         if not funil:
@@ -962,33 +963,38 @@ def _leads_do_mes(ano, mes, hoje, ontem):
         ap = _ld1.data_do_lead(d, "aplicacao")
         if ap is None or (ap.year, ap.month) != (ano, mes):
             continue
+        cr = _ld1.data_do_lead(d, "criacao")
+        criado_no_mes = cr is not None and (cr.year, cr.month) == (ano, mes)
         tipo = _ld2.tipo_lead(d)
         mql = _mq1.e_mql(d)
-        alvos = [out["total"]["mes"], out["por_funil"][funil], out["por_produto"][_produto_do_lead(d)]]
-        if ap == hoje:
-            alvos.append(out["total"]["hoje"])
-        if ap == ontem:
-            alvos.append(out["total"]["ontem"])
-        for a in alvos:
-            a["leads"] += 1
-            a["mql"] += 1 if mql else 0
-            a["_lista"].append(d)
-            if tipo == "NOVO":
-                a["novos"] += 1
-            elif tipo == "REAPLICADO":
-                a["reaplicados"] += 1
+        for nome in (("todos", "criados") if criado_no_mes else ("todos",)):
+            v = out[nome]
+            alvos = [v["total"]["mes"], v["por_funil"][funil]]
+            if ap == hoje:
+                alvos.append(v["total"]["hoje"])
+            if ap == ontem:
+                alvos.append(v["total"]["ontem"])
+            for a_ in alvos:
+                a_["leads"] += 1
+                a_["mql"] += 1 if mql else 0
+                a_["_lista"].append(d)
+                if tipo == "NOVO":
+                    a_["novos"] += 1
+                elif tipo == "REAPLICADO":
+                    a_["reaplicados"] += 1
         if tipo == "INCONSISTENTE":
             out["inconsistentes"] += 1
 
-    def fecha(a):
-        lista = a.pop("_lista")
-        a["pct_mql"] = round(safe_div(a["mql"], a["leads"]) * 100, 1) if a["leads"] else None
+    def fecha(a_):
+        lista = a_.pop("_lista")
+        a_["pct_mql"] = round(safe_div(a_["mql"], a_["leads"]) * 100, 1) if a_["leads"] else None
         tx = _cx2.taxa_conexao(lista, etapas)
-        a["conexao"] = round(tx, 1) if tx is not None else None
-    for k in ("mes", "hoje", "ontem"):
-        fecha(out["total"][k])
-    for v in list(out["por_funil"].values()) + list(out["por_produto"].values()):
-        fecha(v)
+        a_["conexao"] = round(tx, 1) if tx is not None else None
+    for nome in ("todos", "criados"):
+        for k in ("mes", "hoje", "ontem"):
+            fecha(out[nome]["total"][k])
+        for x in out[nome]["por_funil"].values():
+            fecha(x)
     return out
 
 
@@ -1044,8 +1050,11 @@ def _sniper_taxas(ano, mes, hoje, ontem, colaboradores, metas, users_map, valido
 
 
 def _cv2_por_closer(ano, mes, hoje, colaboradores, metas, users_map):
-    """CV2 por closer do Olympus: das reuniões FEITAS do closer no mês (RC1), quantos negócios estão ganhos hoje.
-    Duas versões lado a lado: 'todas' e 'só validadas' (sai a reunião cujo deal tem 'Reunião Validada?' = Não)."""
+    """Por closer do Olympus, em duas visões ('todos' os negócios e só os 'criados' no mês):
+    - Conversão (CV2): negócios com reunião feita do closer no mês que estão ganhos hoje; versões 'só validadas' e 'todas'.
+    - Qualificação (conta do painel, não é regra da CRN): reuniões feitas validadas ÷ reuniões feitas;
+      versão Sim+Vazio (M6: só o Não sai) e versão só Sim.
+    - Ganhos do mês do closer (M1): quantidade, bruto (M2-B) e c/ multiplicador (M2-M)."""
     from crn.regras._atividades import do_tipo
     from crn.base.texto import responsavel_id
     ini = dt.date(ano, mes, 1)
@@ -1057,21 +1066,56 @@ def _cv2_por_closer(ano, mes, hoje, colaboradores, metas, users_map):
     reunioes = do_tipo(atividades, ["reuniao"], ini, fim, so_feitas=True, responsaveis=set(closers.values()), sem_ia=True)
     deals = {d["id"]: d for d in _pd.deals_por_ids({a["deal_id"] for a in reunioes if a.get("deal_id")})}
     status = {i: d.get("status") for i, d in deals.items()}
-    nao_validado = {i for i, d in deals.items() if _m6.status_validacao(d) == "nao"}
+    validacao = {i: _m6.status_validacao(d) for i, d in deals.items()}          # 'sim' | 'vazio' | 'nao'
+    criado_mes = {i for i, d in deals.items()
+                  if (lambda c: c is not None and (c.year, c.month) == (ano, mes))(_fuso.data_brasil(d.get("add_time")))}
     por_resp = {}
     for a in reunioes:
         por_resp.setdefault(responsavel_id(a), []).append(a)
 
-    def duas(lista):
-        return {"todas": _cv2.conversao(lista, status),
-                "validadas": _cv2.conversao([a for a in lista if a.get("deal_id") not in nao_validado], status)}
+    # ganhos do mês por closer (M1), só os do Olympus
+    colab_lista = next(iter(colaboradores.values()))["_colab"] if colaboradores else []
+    ganhos_closer = _m1.ganhos_por_closer(buscar_deals_ganhos(ano, mes, users_map), colab_lista, _funis_cached(), users_map)
+
+    def ganhos_de(nome, so_criados):
+        r = ganhos_closer.get(nome)
+        if not r:
+            return {"qtd": 0, "bruto": 0.0, "multi": 0.0}
+        lista = [d for d in r["deals"] if norm(r["squad_por_deal"].get(d.get("id"), "")) in ("olympus", "mgm")]
+        if so_criados:
+            lista = [d for d in lista if (lambda c: c is not None and (c.year, c.month) == (ano, mes))(_fuso.data_brasil(d.get("add_time")))]
+        return {"qtd": len(lista), "bruto": round(_m2.bruto(lista), 2), "multi": round(_m2.multiplicador(lista), 2)}
+
+    def bloco(lista, ganhos):
+        n = len(lista)
+        sim = sum(1 for a in lista if validacao.get(a.get("deal_id")) == "sim")
+        vazio = sum(1 for a in lista if validacao.get(a.get("deal_id")) == "vazio")
+        nao = n - sim - vazio
+        pct = lambda x: round(x / n * 100, 1) if n else None
+        sem_nao = [a for a in lista if validacao.get(a.get("deal_id")) != "nao"]
+        return {"reunioes": n, "sim": sim, "vazio": vazio, "nao": nao,
+                "qual_sim_vazio": pct(sim + vazio), "qual_sim": pct(sim),
+                "conv_validadas": _cv2.conversao(sem_nao, status), "conv_todas": _cv2.conversao(lista, status),
+                "ganhos": ganhos}
+
+    def duas_visoes(lista, nome=None, ganhos_total=None):
+        crit = [a for a in lista if a.get("deal_id") in criado_mes]
+        if nome is not None:
+            return {"todos": bloco(lista, ganhos_de(nome, False)), "criados": bloco(crit, ganhos_de(nome, True))}
+        return {"todos": bloco(lista, ganhos_total["todos"]), "criados": bloco(crit, ganhos_total["criados"])}
     linhas = []
+    soma = {"todos": {"qtd": 0, "bruto": 0.0, "multi": 0.0}, "criados": {"qtd": 0, "bruto": 0.0, "multi": 0.0}}
     for n, uid in closers.items():
         lista = por_resp.get(uid, [])
-        if lista:
-            linhas.append({"nome": colaboradores[n]["nome_exibicao"], "squad": "Olympus", **duas(lista)})
-    linhas.sort(key=lambda x: -(x["validadas"]["pct"] or 0))
-    return {"closers": linhas, "total": duas(reunioes),
+        gt, gc = ganhos_de(n, False), ganhos_de(n, True)
+        if not lista and not gt["qtd"]:
+            continue
+        for k, g in (("todos", gt), ("criados", gc)):
+            for c in ("qtd", "bruto", "multi"):
+                soma[k][c] += g[c]
+        linhas.append({"nome": colaboradores[n]["nome_exibicao"], "squad": "Olympus", **duas_visoes(lista, nome=n)})
+    linhas.sort(key=lambda x: -(x["todos"]["conv_validadas"]["pct"] or 0))
+    return {"closers": linhas, "total": duas_visoes(reunioes, ganhos_total=soma),
             "periodo": f"{ini.strftime('%d/%m')} a {fim.strftime('%d/%m/%Y')}"}
 
 
@@ -1118,13 +1162,14 @@ def montar_taxas(ano_param, mes_param):
 
 
 def montar_taxas_leads(ano_param, mes_param):
-    """Parte 2: leads, MQL, conexão, hoje/ontem (Sniper + Olympus)."""
+    """Parte 2: leads, MQL, conexão, hoje/ontem (Sniper + Olympus), nas visões 'todos' e 'criados no mês'."""
     hoje, ano, mes, _c, _m, _a, _f, e_mes_atual, ontem = _taxas_base(ano_param, mes_param)
     leads = _leads_do_mes(ano, mes, hoje, ontem)
     return {"taxas_leads": {
-        "leads": {"mes": leads["total"]["mes"], "por_funil": leads["por_funil"], "por_produto": leads["por_produto"],
-                  "inconsistentes": leads["inconsistentes"]},
-        "hoje_ontem": {"hoje": leads["total"]["hoje"], "ontem": leads["total"]["ontem"], "ontem_data": ontem.strftime("%d/%m")} if e_mes_atual else None,
+        "visoes": {n: {"mes": leads[n]["total"]["mes"], "por_funil": leads[n]["por_funil"],
+                       "hoje_ontem": {"hoje": leads[n]["total"]["hoje"], "ontem": leads[n]["total"]["ontem"]} if e_mes_atual else None}
+                   for n in ("todos", "criados")},
+        "inconsistentes": leads["inconsistentes"], "ontem_data": ontem.strftime("%d/%m"),
     }}
 
 
