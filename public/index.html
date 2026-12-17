@@ -1804,7 +1804,7 @@ async function atualizar() {
       <details class="detalhe-sdr" style="margin-top:10px">
         <summary style="cursor:pointer;font-weight:600">Reuniões por SDR (${sdrsReu.length}) — conferência</summary>
         <div class="tabela-wrap" style="margin-top:8px"><table>
-          <thead><tr><th>SDR</th><th style="text-align:right">Meta</th><th style="text-align:right">Contadas</th>
+          <thead><tr><th>SDR</th><th style="text-align:right">Meta</th><th style="text-align:right">Validadas</th>
             <th style="text-align:right" title="Reuniões fora por 'Reunião Validada? = Não' no deal (M6)">Validada? = Não</th></tr></thead>
           <tbody>
             ${sdrsReu.map(s => `<tr><td>${s.nome}</td>${tdn(s.meta)}${tdn(s.contadas)}${tdn(s.deal_fora_da_lista)}</tr>`).join("")}
