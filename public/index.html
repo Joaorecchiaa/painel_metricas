@@ -769,6 +769,7 @@
   </div>
   <div id="taxasCarregando" class="status-vazio" style="padding:20px 0;">Clique em "Taxas" pra carregar (consulta pesada — só busca quando você abre a aba)</div>
   <div id="taxasConteudo" style="display:none;">
+    <div id="taxasAlerta" class="perdidos-bloqueado" style="text-align:left; margin:0 0 12px;"></div>
     <div id="taxasAviso" style="font-size:12px; color:#b45309; margin-bottom:6px;"></div>
     <div style="display:flex; gap:8px; align-items:center; margin:4px 0 10px; flex-wrap:wrap;">
       <span style="font-size:12px; color:var(--muted);">Visão dos negócios:</span>
@@ -779,7 +780,6 @@
 
     <h2 class="titulo-tabela titulo-ba-destaque">QUANTO ESTAMOS DA META</h2>
     <div id="taxasCards" class="perdidos-resumo"></div>
-    <div id="taxasAlerta" class="perdidos-bloqueado" style="text-align:left; margin-top:12px;"></div>
     <div id="taxasMqlProduto" class="bloco-ba" style="margin-top:12px;"></div>
 
     <div id="taxasHojeOntemBloco">
@@ -789,9 +789,15 @@
 
     <h2 class="titulo-tabela titulo-ba-destaque">TAXAS DO MÊS (CRN)</h2>
     <div id="taxasGerais" class="perdidos-resumo"></div>
-    <div class="papel-titulo" style="margin-top:16px;">Reabertura do Sniper · detalhamento</div>
+    <div class="papel-titulo" style="margin-top:16px;">Reabertura · detalhamento (Sniper + Olympus)</div>
     <div id="taxasReaNota" style="font-size:11px; color:var(--muted); margin:2px 0 8px;"></div>
     <div id="taxasReaResumo" class="perdidos-resumo"></div>
+    <div style="display:flex; gap:8px; align-items:center; margin:8px 0 0; flex-wrap:wrap;">
+      <span style="font-size:12px; color:var(--muted);">Funil:</span>
+      <button id="btnReaFTotal" onclick="reaFunil('Total')">Total (Sniper + Olympus)</button>
+      <button id="btnReaFSniper" onclick="reaFunil('Sniper')">Sniper</button>
+      <button id="btnReaFOlympus" onclick="reaFunil('Olympus')">Olympus</button>
+    </div>
     <div id="taxasReaBotoes" style="display:flex; gap:8px; margin:8px 0; flex-wrap:wrap;">
       <button onclick="reaMostrar('reab')" id="btnReaReab">Reabertura (aplicação fora do mês)</button>
       <button onclick="reaMostrar('sem')" id="btnReaSem">Sem data de aplicação</button>
@@ -1507,42 +1513,45 @@ async function carregarTaxas() {
   });
 }
 
-let REA_VISTA = "reab", REA_DADOS = null;
+let REA_VISTA = "reab", REA_FUNIL = "Total", REA_DADOS = null;
 function reaMostrar(v) { REA_VISTA = v; if (REA_DADOS) desenharReaTabela(); }
+function reaFunil(f) { REA_FUNIL = f; if (REA_DADOS) renderizarReabertura(TAXAS_ULTIMO, REA_DADOS, `${String(TAXAS_ULTIMO.mes).padStart(2, "0")}/${TAXAS_ULTIMO.ano}`); }
 function esc2(x) { return String(x ?? "").replace(/[&<>]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c])); }
 function desenharReaTabela() {
-  const R = REA_DADOS, sem = REA_VISTA === "sem";
-  const lista = sem ? R.sem_data_diag.negocios : R.negocios;
+  const V = REA_DADOS.visoes[REA_FUNIL], sem = REA_VISTA === "sem";
+  const lista = sem ? V.sem_data_diag.negocios : V.negocios;
   document.getElementById("btnReaReab").style.fontWeight = sem ? "400" : "700";
   document.getElementById("btnReaSem").style.fontWeight = sem ? "700" : "400";
+  ["Total", "Sniper", "Olympus"].forEach(f => { document.getElementById("btnReaF" + f).style.fontWeight = REA_FUNIL === f ? "700" : "400"; });
   const cont = o => Object.keys(o).map(k => `${esc2(k)}: <b>${o[k]}</b>`).join(" · ") || "—";
   document.getElementById("taxasReaDiag").innerHTML = sem
-    ? `<div><b>Por que estes ${R.sem_data} negócios não têm data de aplicação?</b> O campo "Data da última aplicação" só é preenchido quando o lead entra pelo formulário de aplicação. Estes negócios foram criados de outra forma:</div>
-       <div>Origem de criação: ${cont(R.sem_data_diag.por_origem)}</div><div>Criados por: ${cont(R.sem_data_diag.por_criador)}</div>
-       <div>Ano de criação: ${cont(R.sem_data_diag.por_ano_criacao)}</div><div>Etapa atual: ${cont(R.sem_data_diag.por_etapa)}</div>`
-    : `<div>Por etapa: ${cont(R.por_etapa)}</div><div>Por responsável: ${cont(R.por_dono)}</div><div>Por mês da última aplicação: ${cont(R.por_mes_aplicacao)}</div>`;
-  document.getElementById("taxasReaTab").innerHTML = `<thead><tr><th>ID</th><th>Negócio</th><th>Etapa</th><th>Responsável</th><th>Última aplicação</th><th>Criado em</th>${sem ? "<th>Origem</th><th>Criado por</th>" : ""}</tr></thead><tbody>` +
-    lista.map(i => `<tr><td><a href="${i.url}" target="_blank" rel="noopener">#${i.id}</a></td><td style="text-align:left">${esc2(i.titulo)}</td><td>${esc2(i.etapa)}</td><td>${esc2(i.dono)}</td><td>${i.aplicacao || "—"}</td><td>${i.criado}</td>${sem ? `<td>${esc2(i.origem)}</td><td>${esc2(i.criador)}</td>` : ""}</tr>`).join("") + "</tbody>";
+    ? `<div><b>Por que estes ${V.sem_data} negócios não têm data de aplicação?</b> O campo "Data da última aplicação" só é preenchido quando o lead entra pelo formulário de aplicação. Estes negócios foram criados de outra forma:</div>
+       <div>Origem de criação: ${cont(V.sem_data_diag.por_origem)}</div><div>Criados por: ${cont(V.sem_data_diag.por_criador)}</div>
+       <div>Ano de criação: ${cont(V.sem_data_diag.por_ano_criacao)}</div><div>Etapa atual: ${cont(V.sem_data_diag.por_etapa)}</div>`
+    : `<div>Por etapa: ${cont(V.por_etapa)}</div><div>Por responsável: ${cont(V.por_dono)}</div><div>Por mês da última aplicação: ${cont(V.por_mes_aplicacao)}</div>`;
+  document.getElementById("taxasReaTab").innerHTML = `<thead><tr><th>ID</th><th>Funil</th><th>Negócio</th><th>Etapa</th><th>Responsável</th><th>Última aplicação</th><th>Criado em</th>${sem ? "<th>Origem</th><th>Criado por</th>" : ""}</tr></thead><tbody>` +
+    lista.map(i => `<tr><td><a href="${i.url}" target="_blank" rel="noopener">#${i.id}</a></td><td>${i.funil}</td><td style="text-align:left">${esc2(i.titulo)}</td><td>${esc2(i.etapa)}</td><td>${esc2(i.dono)}</td><td>${i.aplicacao || "—"}</td><td>${i.criado}</td>${sem ? `<td>${esc2(i.origem)}</td><td>${esc2(i.criador)}</td>` : ""}</tr>`).join("") + "</tbody>";
 }
 function reaCsv() {
   if (!REA_DADOS) return;
-  const sem = REA_VISTA === "sem", lista = sem ? REA_DADOS.sem_data_diag.negocios : REA_DADOS.negocios;
-  const cab = ["ID", "Negócio", "Etapa", "Responsável", "Última aplicação", "Criado em", "Origem", "Criado por", "Link"];
+  const V = REA_DADOS.visoes[REA_FUNIL], sem = REA_VISTA === "sem", lista = sem ? V.sem_data_diag.negocios : V.negocios;
+  const cab = ["ID", "Funil", "Negócio", "Etapa", "Responsável", "Última aplicação", "Criado em", "Origem", "Criado por", "Link"];
   const q = v => `"${String(v ?? "").replace(/"/g, '""')}"`;
-  const csv = "\ufeff" + [cab.map(q).join(";")].concat(lista.map(i => [i.id, i.titulo, i.etapa, i.dono, i.aplicacao, i.criado, i.origem, i.criador, i.url].map(q).join(";"))).join("\n");
+  const csv = "\ufeff" + [cab.map(q).join(";")].concat(lista.map(i => [i.id, i.funil, i.titulo, i.etapa, i.dono, i.aplicacao, i.criado, i.origem, i.criador, i.url].map(q).join(";"))).join("\n");
   const a = document.createElement("a");
   a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
-  a.download = sem ? "sniper_sem_data_aplicacao.csv" : "sniper_reabertura.csv";
+  a.download = `${REA_FUNIL.toLowerCase()}_${sem ? "sem_data_aplicacao" : "reabertura"}.csv`;
   a.click();
 }
 function renderizarReabertura(t, R, mesRot) {
   const nota = document.getElementById("taxasReaNota"), resumo = document.getElementById("taxasReaResumo");
   if (!R) { nota.textContent = ""; resumo.innerHTML = ""; document.getElementById("taxasReaTab").innerHTML = ""; document.getElementById("taxasReaDiag").textContent = t._erros && t._erros.rea ? "Erro em reabertura: " + t._erros.rea : "carregando..."; return; }
   REA_DADOS = R;
-  nota.textContent = `Reabertura = negócio ABERTO do funil Sniper cuja data da última aplicação não é de ${mesRot}. É uma foto dos abertos de agora (${R.foto_de}), não o fluxo do mês, e mistura reabertos de verdade com negócios antigos que nunca foram perdidos. Não depende do seletor Todos / Criados no mês.`;
+  const V = R.visoes[REA_FUNIL];
+  nota.textContent = `Reabertura = negócio ABERTO cuja data da última aplicação não é de ${mesRot}. É uma foto dos abertos de agora (${R.foto_de}), não o fluxo do mês, e mistura reabertos de verdade com negócios antigos que nunca foram perdidos. Não depende do seletor Todos / Criados no mês. Visão: ${REA_FUNIL === "Total" ? "Sniper + Olympus" : REA_FUNIL}.`;
   const c = (rot, v, sub) => `<div class="perdidos-resumo-card"><div class="rotulo">${rot}</div><div class="valor" style="font-size:18px;">${v}</div><div style="font-size:11px; color:var(--muted); margin-top:4px;">${sub}</div></div>`;
-  resumo.innerHTML = c("Abertos no Sniper", R.total_abertos, "base do %") + c(`Aplicação em ${mesRot}`, R.aplicacao_no_mes, fmtPctBA(R.aplicacao_no_mes / R.total_abertos * 100)) +
-    c("Reabertura", R.reabertura, `${fmtPctBA(R.pct)} dos abertos · ${fmtPctBA(R.pct_com_data)} sem contar os sem data`) + c("Sem data de aplicação", R.sem_data, fmtPctBA(R.sem_data / R.total_abertos * 100));
+  resumo.innerHTML = c("Abertos", V.total_abertos, "base do %") + c(`Aplicação em ${mesRot}`, V.aplicacao_no_mes, fmtPctBA(V.aplicacao_no_mes / V.total_abertos * 100)) +
+    c("Reabertura", V.reabertura, `${fmtPctBA(V.pct)} dos abertos · ${fmtPctBA(V.pct_com_data)} sem contar os sem data`) + c("Sem data de aplicação", V.sem_data, fmtPctBA(V.sem_data / V.total_abertos * 100));
   desenharReaTabela();
 }
 
@@ -1609,14 +1618,24 @@ function renderizarTaxas(t) {
   const cp = x => x && x.pct != null ? fmtPctBA(x.pct) : "—";
   const R = t.reabertura;
   const mesRot = `${String(t.mes).padStart(2, "0")}/${t.ano}`;
-  const cardRea = !R ? card("Reabertura · Sniper", "…", null, falta("rea", "reabertura"))
-    : card("Reabertura · Sniper", `${R.reabertura} · ${pct(R.pct)}`, null,
-        `${R.reabertura} de ${R.total_abertos} negócios abertos do Sniper com última aplicação fora de ${mesRot} · ${pct(R.pct_com_data)} sem contar os ${R.sem_data} sem data de aplicação · foto de ${R.foto_de}`);
+  const linhaF = (nome, vol, p, extra) => `<div><b>${nome}</b>: ${vol} · <b>${p}</b>${extra || ""}</div>`;
+  let cardRea;
+  if (!R) cardRea = card("Reabertura · Sniper + Olympus", "…", null, falta("rea", "reabertura"));
+  else {
+    const T = R.visoes.Total, S = R.visoes.Sniper, O = R.visoes.Olympus;
+    cardRea = card("Reabertura · Sniper + Olympus", `${T.reabertura} · ${pct(T.pct)}`, null,
+      `de ${T.total_abertos} negócios abertos com última aplicação fora de ${mesRot}` +
+      linhaF("Sniper", `${S.reabertura} de ${S.total_abertos}`, pct(S.pct)) + linhaF("Olympus", `${O.reabertura} de ${O.total_abertos}`, pct(O.pct)) +
+      `<div>Sem data de aplicação: ${T.sem_data} (Sniper ${S.sem_data} · Olympus ${O.sem_data}) · foto de ${R.foto_de}</div>`);
+  }
   renderizarReabertura(t, R, mesRot);
   const fs = ld.por_funil.Sniper, fo = ld.por_funil.Olympus;
   const pr = f => f && f.leads ? fmtPctBA(f.reaplicados / f.leads * 100) : "—";
-  const cardReap = ld._vazio ? card("Reaplicação · Sniper", "…", null, falta("leads", "leads"))
-    : card("Reaplicação · Sniper", `${fs ? fs.reaplicados : 0} · ${pr(fs)}`, null, `${fs ? fs.reaplicados : 0} reaplicados de ${fs ? fs.leads : 0} leads do mês (volume · %) (LD2: aplicação nova em negócio criado antes) · Olympus: ${pr(fo)} (${fo ? fo.reaplicados : 0} de ${fo ? fo.leads : 0}) · total: ${pr(ld.mes)}`);
+  const tot = (fs ? fs.leads : 0) + (fo ? fo.leads : 0), totR = (fs ? fs.reaplicados : 0) + (fo ? fo.reaplicados : 0);
+  const cardReap = ld._vazio ? card("Reaplicação · Sniper + Olympus", "…", null, falta("leads", "leads"))
+    : card("Reaplicação · Sniper + Olympus", `${totR} · ${tot ? fmtPctBA(totR / tot * 100) : "—"}`, null,
+        `de ${tot} leads do mês (LD2: aplicação nova em negócio criado antes)` +
+        linhaF("Sniper", `${fs ? fs.reaplicados : 0} de ${fs ? fs.leads : 0}`, pr(fs)) + linhaF("Olympus", `${fo ? fo.reaplicados : 0} de ${fo ? fo.leads : 0}`, pr(fo)));
   document.getElementById("taxasGerais").innerHTML = cardRea + cardReap +
     card("% MQL (MQ1)", pct(ld.mes.pct_mql), null, "MQL ÷ leads do mês (Sniper + Olympus)") +
     card("Taxa de conexão (CX2)", pct(ld.mes.conexao), null, "leads conectados ÷ leads do mês") +
