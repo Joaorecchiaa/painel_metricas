@@ -1470,6 +1470,11 @@ async function buscarTaxasParte(rota, chave) {
   return data[chave];
 }
 
+function montarTaxasMerge() {
+  const e = TAXAS_ESTADO;
+  return { ...e.base, leads: e.leads, conversao_reuniao: e.cv2, reabertura: e.rea && e.rea.reabertura, _erros: e.erros };
+}
+
 async function carregarTaxas() {
   const btn = document.getElementById("btnAtualizarTaxas");
   const carregando = document.getElementById("taxasCarregando");
@@ -1478,14 +1483,21 @@ async function carregarTaxas() {
   carregando.style.display = ""; carregando.textContent = "Carregando metas, ganhos e reuniões...";
   conteudo.style.display = "none";
   TAXAS_ESTADO = { base: null, leads: null, cv2: null, rea: null, erros: {} };
-  const partes = [["taxas", "taxas", "base"], ["taxas_leads", "taxas_leads", "leads"], ["taxas_cv2", "taxas_cv2", "cv2"], ["taxas_reabertura", "taxas_reabertura", "rea"]];
+  const partes = [["taxas", "taxas", "base"], ["taxas_leads", "taxas_leads", "leads"], ["taxas_cv2", "taxas_cv2", "cv2"]];
   let pendentes = partes.length;
-  const fim = () => { if (--pendentes === 0) { btn.disabled = false; btn.textContent = "Atualizar"; taxasCarregada = true; } };
+  const fim = () => {
+    if (--pendentes === 0) {
+      taxasCarregada = true;
+      // reabertura lê o histórico de cada negócio: roda depois das outras, para não estourar o limite de requisições do Pipedrive
+      buscarTaxasParte("taxas_reabertura", "taxas_reabertura").then(d => { TAXAS_ESTADO.rea = d; }).catch(e => { TAXAS_ESTADO.erros.rea = e.message; })
+        .finally(() => { btn.disabled = false; btn.textContent = "Atualizar"; if (TAXAS_ESTADO.base) renderizarTaxas(montarTaxasMerge()); });
+    }
+  };
   partes.forEach(([rota, chave, slot]) => {
     buscarTaxasParte(rota, chave).then(d => { TAXAS_ESTADO[slot] = d; }).catch(e => { TAXAS_ESTADO.erros[slot] = e.message; })
       .finally(() => {
         const e = TAXAS_ESTADO;
-        if (e.base) { carregando.style.display = "none"; conteudo.style.display = ""; renderizarTaxas({ ...e.base, leads: e.leads, conversao_reuniao: e.cv2, reabertura: e.rea && e.rea.reabertura, _erros: e.erros, _pendentes: pendentes - 1 }); }
+        if (e.base) { carregando.style.display = "none"; conteudo.style.display = ""; renderizarTaxas(montarTaxasMerge()); }
         else if (e.erros.base) { carregando.style.display = ""; carregando.textContent = "Erro ao carregar: " + e.erros.base; }
         fim();
       });
