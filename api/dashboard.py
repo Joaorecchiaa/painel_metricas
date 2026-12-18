@@ -366,11 +366,16 @@ def filtrar_perdidos_por_papel(perdidos_analise, papel):
 def http_get_json(url, headers=None, tentativas=2):
     req = Request(url, headers=headers or {})
     ultimo_erro = None
-    for tentativa in range(tentativas):
+    n429 = 0
+    for tentativa in range(tentativas + 6):
         try:
             with urlopen(req, timeout=20) as resp:
                 return json.loads(resp.read().decode("utf-8"))
         except HTTPError as e:
+            if e.code == 429 and n429 < 6:           # limite de requisições do Pipedrive: espera e tenta de novo
+                n429 += 1
+                _time.sleep(1.5 * n429)
+                continue
             detalhe = e.read().decode("utf-8", errors="ignore")
             raise RuntimeError(f"Erro HTTP {e.code} em {url}: {detalhe[:600]}") from e
         except (URLError, TimeoutError, socket.timeout) as e:
@@ -1206,7 +1211,7 @@ def montar_taxas_reabertura(ano_param, mes_param):
         if _time.time() - inicio > 40:
             break
         lote = [d["id"] for d in cand[i:i + 60]]
-        for did, mud in _pd.mudancas_de_campos(lote, ["status"], workers=10).items():
+        for did, mud in _pd.mudancas_de_campos(lote, ["status"], workers=4).items():
             for m_ in mud.get("status", []):
                 q = m_.get("quando")
                 dia = q.date() if hasattr(q, "date") else q
