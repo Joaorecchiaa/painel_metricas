@@ -1571,11 +1571,15 @@ function renderizarTaxas(t) {
   else {
     const entradas = (ld.por_funil.Sniper ? ld.por_funil.Sniper.leads : 0) + R.negocios;
     const origem = Object.keys(R.por_origem).map(k => `${k}: ${R.por_origem[k]}`).join(" · ") || "sem reabertura";
-    cardRea = card("Reabertura · Sniper", R.negocios, ld._vazio || !entradas ? null : null,
-      `${R.negocios} negócios perdidos reabertos no mês (${R.ainda_abertos} ainda abertos) = ${ld._vazio ? "…" : fmtPctBA(R.negocios / entradas * 100)} de ${entradas} entradas (leads do mês + reabertos) · origem: ${origem}` +
+    cardRea = card("Reabertura · Sniper", `${R.negocios} · ${ld._vazio || !entradas ? "…" : fmtPctBA(R.negocios / entradas * 100)}`, null,
+      `${R.negocios} negócios perdidos reabertos no mês (${R.ainda_abertos} ainda abertos) de ${entradas} entradas (leads do mês + reabertos) · origem: ${origem}` +
       (R.parcial ? ` · <b>parcial: ${R.analisados} de ${R.candidatos} negócios analisados</b>` : ""));
   }
-  document.getElementById("taxasGerais").innerHTML = cardRea +
+  const fs = ld.por_funil.Sniper, fo = ld.por_funil.Olympus;
+  const pr = f => f && f.leads ? fmtPctBA(f.reaplicados / f.leads * 100) : "—";
+  const cardReap = ld._vazio ? card("Reaplicação · Sniper", "…", null, falta("leads", "leads"))
+    : card("Reaplicação · Sniper", `${fs ? fs.reaplicados : 0} · ${pr(fs)}`, null, `${fs ? fs.reaplicados : 0} reaplicados de ${fs ? fs.leads : 0} leads do mês (volume · %) (LD2: aplicação nova em negócio criado antes) · Olympus: ${pr(fo)} (${fo ? fo.reaplicados : 0} de ${fo ? fo.leads : 0}) · total: ${pr(ld.mes)}`);
+  document.getElementById("taxasGerais").innerHTML = cardRea + cardReap +
     card("% MQL (MQ1)", pct(ld.mes.pct_mql), null, "MQL ÷ leads do mês (Sniper + Olympus)") +
     card("Taxa de conexão (CX2)", pct(ld.mes.conexao), null, "leads conectados ÷ leads do mês") +
     (T ? card("Qualificação · Sim + Vazio", pct(T.qual_sim_vazio), null, `${T.sim + T.vazio} de ${T.reunioes} reuniões feitas (painel, não é regra da CRN)`) +
