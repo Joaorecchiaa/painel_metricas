@@ -525,7 +525,18 @@
   .fc-neg-nome { flex: 1 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .fc-neg-dia { color: var(--muted); flex: 0 0 auto; }
   .fc-neg-valor { flex: 0 0 auto; text-align: right; min-width: 90px; } .fc-neg-valor i { color: var(--muted); font-style: normal; font-size: 10px; }
-  #taxasCv2 th, #taxasCv2 td { text-align: right; } #taxasCv2 th:first-child, #taxasCv2 td:first-child, 
+  /* Tabela dos closers: nome à esquerda, colada nos dados; rola na horizontal em telas pequenas */
+  #taxasCv2Wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+  #taxasCv2 { table-layout: auto; width: 100%; min-width: 980px; font-size: 13px; }
+  #taxasCv2 th { text-align: center; white-space: normal; vertical-align: bottom; line-height: 1.25; padding: 10px 12px; }
+  #taxasCv2 td { text-align: center; white-space: nowrap; padding: 11px 12px; font-variant-numeric: tabular-nums; }
+  #taxasCv2 th:first-child, #taxasCv2 td:first-child { text-align: left; width: auto; min-width: 150px; position: sticky; left: 0; z-index: 1; background: #fff; font-size: 13px; font-weight: 700; color: #111827; box-shadow: 1px 0 0 #eeeef2; }
+  #taxasCv2 th:first-child { background: #f6f6f8; }
+  #taxasCv2 tr.total td:first-child { background: #f6f6f8; }
+  #taxasCv2 tbody tr:hover td { background: #f9fafb; } #taxasCv2 tbody tr:hover td:first-child { background: #f9fafb; }
+  #taxasCv2 td.num-dir { text-align: right; }
+  @media (min-width: 1500px) { #taxasCv2 { font-size: 14px; } }
+  @media (max-width: 700px) { #taxasCv2 { font-size: 12px; min-width: 860px; } }
   .fc-qtd { color: var(--muted); font-size: 10px; }
   table.fct td.fc-real { color: #15803d; } table.fct td.fc-perda { color: #b91c1c; } table.fct td.fc-media { font-weight: 700; }
   table.fct tr.pai { cursor: pointer; font-weight: 600; }
@@ -802,7 +813,7 @@
     <div id="taxasGerais" class="perdidos-resumo"></div>
     <h2 class="titulo-tabela titulo-ba-destaque" style="margin-top:22px;">CLOSERS DO OLYMPUS · QUALIFICAÇÃO, CONVERSÃO E GANHOS</h2>
     <div id="taxasCv2Nota" style="font-size:11px; color:var(--muted); margin:2px 0 8px;"></div>
-    <div class="tabela-wrap"><table class="fct" id="taxasCv2"></table></div>
+    <div class="tabela-wrap" id="taxasCv2Wrap"><table class="fct" id="taxasCv2"></table></div>
     <details id="taxasReaDetails" style="margin-top:22px; border:1px solid var(--border, #e5e7eb); border-radius:8px; padding:8px 12px;">
       <summary style="cursor:pointer; font-weight:700;">Reabertura · detalhamento e exportação (Sniper + Olympus)</summary>
     
@@ -1666,9 +1677,9 @@ function renderizarTaxas(t) {
     const conv = x => x.reunioes ? `${x.ganhas} / ${x.reunioes} <b>${fmtPctBA(x.pct)}</b>` : "—";
     const linhaC = (nome, d, cls) => `<tr${cls ? ` class="${cls}"` : ""}><td>${nome}</td><td>${d.reunioes}</td><td>${d.sim}/${d.vazio}/${d.nao}</td><td><b>${pct(d.qual_sim_vazio)}</b></td><td><b>${pct(d.qual_sim)}</b></td><td>${conv(d.conv_validadas)}</td><td>${conv(d.conv_todas)}</td><td>${d.ganhos.qtd}</td><td>${m(d.ganhos.bruto)}</td><td>${m(d.ganhos.multi)}</td></tr>`;
     document.getElementById("taxasCv2Nota").textContent =
-      `Reuniões feitas dos closers do Olympus de ${cv.periodo} (visão: ${V === "todos" ? "todos os negócios" : "negócios criados no mês"}). Qualificação = reuniões feitas validadas no campo "Reunião Validada?" ÷ reuniões feitas: "Sim + Vazio" só tira o Não (M6); "só Sim" trata o vazio como não confirmado. É conta do painel, não regra da CRN. Conversão (CV2): ganhos hoje ÷ negócios com reunião feita, em qualquer data de ganho (visão safra). Ganhos = vendas do mês do closer (M1).`;
+      `Reuniões feitas dos closers do Olympus de ${cv.periodo} (visão: ${V === "todos" ? "todos os negócios" : "negócios criados no mês"}). Qualificação = reuniões feitas validadas no campo "Reunião Validada?" ÷ reuniões feitas: "Sim + Vazio" só tira o Não (M6); "só Sim" trata o vazio como não confirmado. É conta do painel, não regra da CRN. Conversão (CV2): ganhos hoje ÷ negócios com reunião feita, em qualquer data de ganho (visão safra). Ganhos = vendas do mês do closer (M1). No TOTAL, a conversão conta negócios distintos.`;
     tab.innerHTML = `<thead><tr><th>Closer</th><th>Reuniões feitas</th><th>Sim / Vazio / Não</th><th>Qualif. Sim+Vazio</th><th>Qualif. só Sim</th><th>Conv. só validadas (ganhos / negócios)</th><th>Conv. todas (ganhos / negócios)</th><th>Ganhos do mês</th><th>Bruto</th><th>C/ mult.</th></tr></thead><tbody>` +
-      cv.closers.map(c => linhaC(c.nome, c[V])).join("") + linhaC("TOTAL (negócios distintos na conversão)", T, "total") + `</tbody>`;
+      cv.closers.map(c => linhaC(c.nome, c[V])).join("") + linhaC("TOTAL", T, "total") + `</tbody>`;
   }
   const k = t.carimbo;
   document.getElementById("taxasCarimbo").textContent = `CRN ${k.crn_versao} · ${k.recorte} · Metas: ${k.metas} · Leads: ${k.leads} · ${k.ganhos} · Atualizado: ${k.atualizado}`;
