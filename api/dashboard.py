@@ -219,6 +219,7 @@ from urllib.error import HTTPError, URLError
 import hmac
 import base64
 import time as _time
+from collections import Counter
 import hashlib
 
 PAPEIS_VALIDOS = {"admin", "elite", "sniper", "olympus"}
@@ -1178,56 +1179,46 @@ def montar_taxas_leads(ano_param, mes_param):
     }}
 
 
-_REABERTURA_CACHE = {}
-
-
 def montar_taxas_reabertura(ano_param, mes_param):
-    """Reabertura do funil Sniper: negócio que estava PERDIDO e foi reaberto (status lost -> open) no mês,
-    à mão ou por edição em lote. Não é reaplicação (LD2) e não existe regra na CRN: sai do histórico do
-    negócio (changelog do campo status, via crn.base.pipedrive.mudancas_de_campo), data em Brasília.
-    Candidatos = negócios do funil Sniper atualizados desde o início do mês. Lê o histórico em lotes
-    dentro de um orçamento de tempo; se não der para ler todos, devolve parcial=True com a cobertura."""
+    """Reabertura do funil Sniper (definição do João): negócios ABERTOS do funil Sniper cuja data da última
+    aplicação NÃO está no mês analisado. Foto dos abertos de agora (não é fluxo do mês).
+    Base do %: todos os abertos do Sniper; 'pct_com_data' tira os sem data de aplicação.
+    Devolve também o detalhamento (lista de negócios) e o diagnóstico dos que não têm data de aplicação."""
     hoje, ano, mes, _c, _m, _a, _f, _e, _o = _taxas_base(ano_param, mes_param)
-    chave = (ano, mes)
-    em_cache = _REABERTURA_CACHE.get(chave)
-    if em_cache and _time.time() - em_cache["t"] < 1800 and not em_cache["dados"]["reabertura"]["parcial"]:
-        return em_cache["dados"]
-    inicio = _time.time()
-    ini = dt.date(ano, mes, 1)
-    fim = dt.date(ano, mes, calendar.monthrange(ano, mes)[1])
-    desde = (ini - dt.timedelta(days=1)).isoformat() + "T00:00:00Z"
-    pid = PIPELINES_TAXAS["Sniper"]
-    vistos, cand = set(), []
-    for st in ("open", "won", "lost"):
-        for d in buscar_deals_por_pipeline(pid, st, desde if st != "open" else None, None):
-            if d.get("id") in vistos or str(d.get("update_time") or "") < desde[:10]:
-                continue
-            vistos.add(d.get("id"))
-            cand.append(d)
-    cand.sort(key=lambda d: str(d.get("update_time") or ""), reverse=True)
-    status_hoje = {d["id"]: d.get("status") for d in cand}
-    reabertos, origem, analisados = {}, {}, 0
-    for i in range(0, len(cand), 60):
-        if _time.time() - inicio > 40:
-            break
-        lote = [d["id"] for d in cand[i:i + 60]]
-        for did, mud in _pd.mudancas_de_campos(lote, ["status"], workers=4).items():
-            for m_ in mud.get("status", []):
-                q = m_.get("quando")
-                dia = q.date() if hasattr(q, "date") else q
-                if m_.get("de") == "lost" and m_.get("para") == "open" and dia and ini <= dia <= fim:
-                    reabertos[did] = reabertos.get(did, 0) + 1
-                    o = m_.get("origem") or "desconhecida"
-                    origem[o] = origem.get(o, 0) + 1
-        analisados += len(lote)
-    out = {"taxas_reabertura": {
-        "reabertura": {
-            "negocios": len(reabertos), "eventos": sum(reabertos.values()), "por_origem": origem,
-            "ainda_abertos": sum(1 for i in reabertos if status_hoje.get(i) == "open"),
-            "candidatos": len(cand), "analisados": analisados, "parcial": analisados < len(cand),
-        }}}
-    _REABERTURA_CACHE[chave] = {"t": _time.time(), "dados": out}
-    return out
+    users_map = pd_users()
+    etapas = _pd.etapas()
+    abertos = buscar_deals_por_pipeline(PIPELINES_TAXAS["Sniper"], "open")
+    fmt = lambda d: d.strftime("%d/%m/%Y") if d else ""
+    linhas, sem_data, do_mes = [], [], 0
+    for d in abertos:
+        ap = _ld1.data_do_lead(d, "aplicacao")
+        cr = _ld1.data_do_lead(d, "criacao")
+        item = {"id": d.get("id"), "titulo": d.get("title") or "", "etapa": etapas.get(d.get("stage_id"), str(d.get("stage_id"))),
+                "dono": owner_nome(d, users_map) or str(d.get("owner_id") or ""), "aplicacao": fmt(ap), "criado": fmt(cr),
+                "mes_aplicacao": ap.strftime("%m/%Y") if ap else "", "ano_criacao": cr.year if cr else None,
+                "origem": d.get("origin") or "", "criador": users_map.get(d.get("creator_user_id"), str(d.get("creator_user_id") or "")),
+                "url": f"https://boardacademy.pipedrive.com/deal/{d.get('id')}"}
+        if ap is None:
+            sem_data.append(item)
+        elif (ap.year, ap.month) == (ano, mes):
+            do_mes += 1
+        else:
+            linhas.append(item)
+    total = len(abertos)
+    cont = lambda lista, k: dict(sorted(Counter(i[k] or "(vazio)" for i in lista).items(), key=lambda x: -x[1]))
+    reab = len(linhas)
+    linhas.sort(key=lambda i: (i["mes_aplicacao"][3:] + i["mes_aplicacao"][:2], i["id"]), reverse=True)
+    return {"taxas_reabertura": {
+        "total_abertos": total, "aplicacao_no_mes": do_mes, "reabertura": reab, "sem_data": len(sem_data),
+        "pct": round(reab / total * 100, 1) if total else None,
+        "pct_com_data": round(reab / (total - len(sem_data)) * 100, 1) if total - len(sem_data) else None,
+        "por_etapa": cont(linhas, "etapa"), "por_dono": cont(linhas, "dono"), "por_mes_aplicacao": cont(linhas, "mes_aplicacao"),
+        "negocios": linhas,
+        "sem_data_diag": {"por_origem": cont(sem_data, "origem"), "por_criador": cont(sem_data, "criador"),
+                          "por_ano_criacao": cont(sem_data, "ano_criacao"), "por_etapa": cont(sem_data, "etapa"),
+                          "negocios": sem_data},
+        "foto_de": _fuso.agora_brasil().strftime("%d/%m/%Y %H:%M"),
+    }}
 
 
 def montar_taxas_cv2(ano_param, mes_param):
