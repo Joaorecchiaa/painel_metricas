@@ -1173,6 +1173,58 @@ def montar_taxas_leads(ano_param, mes_param):
     }}
 
 
+_REABERTURA_CACHE = {}
+
+
+def montar_taxas_reabertura(ano_param, mes_param):
+    """Reabertura do funil Sniper: negócio que estava PERDIDO e foi reaberto (status lost -> open) no mês,
+    à mão ou por edição em lote. Não é reaplicação (LD2) e não existe regra na CRN: sai do histórico do
+    negócio (changelog do campo status, via crn.base.pipedrive.mudancas_de_campo), data em Brasília.
+    Candidatos = negócios do funil Sniper atualizados desde o início do mês. Lê o histórico em lotes
+    dentro de um orçamento de tempo; se não der para ler todos, devolve parcial=True com a cobertura."""
+    hoje, ano, mes, _c, _m, _a, _f, _e, _o = _taxas_base(ano_param, mes_param)
+    chave = (ano, mes)
+    em_cache = _REABERTURA_CACHE.get(chave)
+    if em_cache and _time.time() - em_cache["t"] < 1800 and not em_cache["dados"]["reabertura"]["parcial"]:
+        return em_cache["dados"]
+    inicio = _time.time()
+    ini = dt.date(ano, mes, 1)
+    fim = dt.date(ano, mes, calendar.monthrange(ano, mes)[1])
+    desde = (ini - dt.timedelta(days=1)).isoformat() + "T00:00:00Z"
+    pid = PIPELINES_TAXAS["Sniper"]
+    vistos, cand = set(), []
+    for st in ("open", "won", "lost"):
+        for d in buscar_deals_por_pipeline(pid, st, desde if st != "open" else None, None):
+            if d.get("id") in vistos or str(d.get("update_time") or "") < desde[:10]:
+                continue
+            vistos.add(d.get("id"))
+            cand.append(d)
+    cand.sort(key=lambda d: str(d.get("update_time") or ""), reverse=True)
+    status_hoje = {d["id"]: d.get("status") for d in cand}
+    reabertos, origem, analisados = {}, {}, 0
+    for i in range(0, len(cand), 60):
+        if _time.time() - inicio > 40:
+            break
+        lote = [d["id"] for d in cand[i:i + 60]]
+        for did, mud in _pd.mudancas_de_campos(lote, ["status"], workers=10).items():
+            for m_ in mud.get("status", []):
+                q = m_.get("quando")
+                dia = q.date() if hasattr(q, "date") else q
+                if m_.get("de") == "lost" and m_.get("para") == "open" and dia and ini <= dia <= fim:
+                    reabertos[did] = reabertos.get(did, 0) + 1
+                    o = m_.get("origem") or "desconhecida"
+                    origem[o] = origem.get(o, 0) + 1
+        analisados += len(lote)
+    out = {"taxas_reabertura": {
+        "reabertura": {
+            "negocios": len(reabertos), "eventos": sum(reabertos.values()), "por_origem": origem,
+            "ainda_abertos": sum(1 for i in reabertos if status_hoje.get(i) == "open"),
+            "candidatos": len(cand), "analisados": analisados, "parcial": analisados < len(cand),
+        }}}
+    _REABERTURA_CACHE[chave] = {"t": _time.time(), "dados": out}
+    return out
+
+
 def montar_taxas_cv2(ano_param, mes_param):
     """Parte 3: conversão reunião → ganho por closer do Olympus (CV2)."""
     hoje, ano, mes, colaboradores, metas, _a, _f, _e, _o = _taxas_base(ano_param, mes_param)
@@ -2628,7 +2680,7 @@ class handler(BaseHTTPRequestHandler):
             negado = None
             if papel_sessao is None:
                 negado = (401, "Login necessário.")
-            elif rota in ("taxas", "taxas_leads", "taxas_cv2", "atingimento_historico") and papel_sessao != "admin":
+            elif rota in ("taxas", "taxas_leads", "taxas_cv2", "taxas_reabertura", "atingimento_historico") and papel_sessao != "admin":
                 negado = (403, "Sem acesso a esta aba.")
             elif rota in ("closers", "perdidos_reunioes", "ganhos", "ganhos_xlsx", "forecast_detalhe") and papel_sessao not in ("admin", "olympus"):
                 negado = (403, "Sem acesso a esta aba.")
@@ -2641,8 +2693,9 @@ class handler(BaseHTTPRequestHandler):
                 self.wfile.write(body)
                 return
 
-            if rota in ("taxas", "taxas_leads", "taxas_cv2"):
-                payload = {"taxas": montar_taxas, "taxas_leads": montar_taxas_leads, "taxas_cv2": montar_taxas_cv2}[rota](ano_param, mes_param)
+            if rota in ("taxas", "taxas_leads", "taxas_cv2", "taxas_reabertura"):
+                payload = {"taxas": montar_taxas, "taxas_leads": montar_taxas_leads, "taxas_cv2": montar_taxas_cv2,
+                           "taxas_reabertura": montar_taxas_reabertura}[rota](ano_param, mes_param)
                 body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
                 self.send_response(200)
                 self.send_header("Content-Type", "application/json; charset=utf-8")
