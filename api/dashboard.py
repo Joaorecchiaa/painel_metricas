@@ -1180,45 +1180,51 @@ def montar_taxas_leads(ano_param, mes_param):
 
 
 def montar_taxas_reabertura(ano_param, mes_param):
-    """Reabertura do funil Sniper (definição do João): negócios ABERTOS do funil Sniper cuja data da última
+    """Reabertura (definição do João): negócios ABERTOS dos funis Sniper e Olympus cuja data da última
     aplicação NÃO está no mês analisado. Foto dos abertos de agora (não é fluxo do mês).
-    Base do %: todos os abertos do Sniper; 'pct_com_data' tira os sem data de aplicação.
-    Devolve também o detalhamento (lista de negócios) e o diagnóstico dos que não têm data de aplicação."""
+    Devolve a visão 'total' (os dois funis juntos) e uma por funil. Base do %: todos os abertos do funil;
+    'pct_com_data' tira os sem data de aplicação. Inclui o detalhamento (lista de negócios) e o diagnóstico dos sem data."""
     hoje, ano, mes, _c, _m, _a, _f, _e, _o = _taxas_base(ano_param, mes_param)
     users_map = pd_users()
     etapas = _pd.etapas()
-    abertos = buscar_deals_por_pipeline(PIPELINES_TAXAS["Sniper"], "open")
     fmt = lambda d: d.strftime("%d/%m/%Y") if d else ""
-    linhas, sem_data, do_mes = [], [], 0
-    for d in abertos:
-        ap = _ld1.data_do_lead(d, "aplicacao")
-        cr = _ld1.data_do_lead(d, "criacao")
-        item = {"id": d.get("id"), "titulo": d.get("title") or "", "etapa": etapas.get(d.get("stage_id"), str(d.get("stage_id"))),
-                "dono": owner_nome(d, users_map) or str(d.get("owner_id") or ""), "aplicacao": fmt(ap), "criado": fmt(cr),
-                "mes_aplicacao": ap.strftime("%m/%Y") if ap else "", "ano_criacao": cr.year if cr else None,
-                "origem": d.get("origin") or "", "criador": users_map.get(d.get("creator_user_id"), str(d.get("creator_user_id") or "")),
-                "url": f"https://boardacademy.pipedrive.com/deal/{d.get('id')}"}
-        if ap is None:
-            sem_data.append(item)
-        elif (ap.year, ap.month) == (ano, mes):
-            do_mes += 1
-        else:
-            linhas.append(item)
-    total = len(abertos)
     cont = lambda lista, k: dict(sorted(Counter(i[k] or "(vazio)" for i in lista).items(), key=lambda x: -x[1]))
-    reab = len(linhas)
-    linhas.sort(key=lambda i: (i["mes_aplicacao"][3:] + i["mes_aplicacao"][:2], i["id"]), reverse=True)
-    return {"taxas_reabertura": {
-        "total_abertos": total, "aplicacao_no_mes": do_mes, "reabertura": reab, "sem_data": len(sem_data),
-        "pct": round(reab / total * 100, 1) if total else None,
-        "pct_com_data": round(reab / (total - len(sem_data)) * 100, 1) if total - len(sem_data) else None,
-        "por_etapa": cont(linhas, "etapa"), "por_dono": cont(linhas, "dono"), "por_mes_aplicacao": cont(linhas, "mes_aplicacao"),
-        "negocios": linhas,
-        "sem_data_diag": {"por_origem": cont(sem_data, "origem"), "por_criador": cont(sem_data, "criador"),
-                          "por_ano_criacao": cont(sem_data, "ano_criacao"), "por_etapa": cont(sem_data, "etapa"),
-                          "negocios": sem_data},
-        "foto_de": _fuso.agora_brasil().strftime("%d/%m/%Y %H:%M"),
-    }}
+    por_funil = {f: {"total": 0, "do_mes": 0, "reab": [], "sem": []} for f in PIPELINES_TAXAS}
+    for funil, pid in PIPELINES_TAXAS.items():
+        for d in buscar_deals_por_pipeline(pid, "open"):
+            ap = _ld1.data_do_lead(d, "aplicacao")
+            cr = _ld1.data_do_lead(d, "criacao")
+            item = {"id": d.get("id"), "funil": funil, "titulo": d.get("title") or "",
+                    "etapa": etapas.get(d.get("stage_id"), str(d.get("stage_id"))),
+                    "dono": owner_nome(d, users_map) or str(d.get("owner_id") or ""), "aplicacao": fmt(ap), "criado": fmt(cr),
+                    "mes_aplicacao": ap.strftime("%m/%Y") if ap else "", "ano_criacao": cr.year if cr else None,
+                    "origem": d.get("origin") or "", "criador": users_map.get(d.get("creator_user_id"), str(d.get("creator_user_id") or "")),
+                    "url": f"https://boardacademy.pipedrive.com/deal/{d.get('id')}"}
+            g = por_funil[funil]
+            g["total"] += 1
+            if ap is None:
+                g["sem"].append(item)
+            elif (ap.year, ap.month) == (ano, mes):
+                g["do_mes"] += 1
+            else:
+                g["reab"].append(item)
+
+    def resumo(total, do_mes, reab, sem):
+        reab = sorted(reab, key=lambda i: (i["mes_aplicacao"][3:] + i["mes_aplicacao"][:2], i["id"]), reverse=True)
+        com_data = total - len(sem)
+        return {
+            "total_abertos": total, "aplicacao_no_mes": do_mes, "reabertura": len(reab), "sem_data": len(sem),
+            "pct": round(len(reab) / total * 100, 1) if total else None,
+            "pct_com_data": round(len(reab) / com_data * 100, 1) if com_data else None,
+            "por_etapa": cont(reab, "etapa"), "por_dono": cont(reab, "dono"), "por_mes_aplicacao": cont(reab, "mes_aplicacao"),
+            "negocios": reab,
+            "sem_data_diag": {"por_origem": cont(sem, "origem"), "por_criador": cont(sem, "criador"),
+                              "por_ano_criacao": cont(sem, "ano_criacao"), "por_etapa": cont(sem, "etapa"), "negocios": sem},
+        }
+    visoes = {f: resumo(g["total"], g["do_mes"], g["reab"], g["sem"]) for f, g in por_funil.items()}
+    visoes["Total"] = resumo(sum(g["total"] for g in por_funil.values()), sum(g["do_mes"] for g in por_funil.values()),
+                             [i for g in por_funil.values() for i in g["reab"]], [i for g in por_funil.values() for i in g["sem"]])
+    return {"taxas_reabertura": {"visoes": visoes, "foto_de": _fuso.agora_brasil().strftime("%d/%m/%Y %H:%M")}}
 
 
 def montar_taxas_cv2(ano_param, mes_param):
