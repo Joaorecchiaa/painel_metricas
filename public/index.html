@@ -1477,15 +1477,15 @@ async function carregarTaxas() {
   btn.disabled = true; btn.textContent = "Carregando...";
   carregando.style.display = ""; carregando.textContent = "Carregando metas, ganhos e reuniões...";
   conteudo.style.display = "none";
-  TAXAS_ESTADO = { base: null, leads: null, cv2: null, erros: {} };
-  const partes = [["taxas", "taxas", "base"], ["taxas_leads", "taxas_leads", "leads"], ["taxas_cv2", "taxas_cv2", "cv2"]];
+  TAXAS_ESTADO = { base: null, leads: null, cv2: null, rea: null, erros: {} };
+  const partes = [["taxas", "taxas", "base"], ["taxas_leads", "taxas_leads", "leads"], ["taxas_cv2", "taxas_cv2", "cv2"], ["taxas_reabertura", "taxas_reabertura", "rea"]];
   let pendentes = partes.length;
   const fim = () => { if (--pendentes === 0) { btn.disabled = false; btn.textContent = "Atualizar"; taxasCarregada = true; } };
   partes.forEach(([rota, chave, slot]) => {
     buscarTaxasParte(rota, chave).then(d => { TAXAS_ESTADO[slot] = d; }).catch(e => { TAXAS_ESTADO.erros[slot] = e.message; })
       .finally(() => {
         const e = TAXAS_ESTADO;
-        if (e.base) { carregando.style.display = "none"; conteudo.style.display = ""; renderizarTaxas({ ...e.base, leads: e.leads, conversao_reuniao: e.cv2, _erros: e.erros, _pendentes: pendentes - 1 }); }
+        if (e.base) { carregando.style.display = "none"; conteudo.style.display = ""; renderizarTaxas({ ...e.base, leads: e.leads, conversao_reuniao: e.cv2, reabertura: e.rea && e.rea.reabertura, _erros: e.erros, _pendentes: pendentes - 1 }); }
         else if (e.erros.base) { carregando.style.display = ""; carregando.textContent = "Erro ao carregar: " + e.erros.base; }
         fim();
       });
@@ -1553,7 +1553,17 @@ function renderizarTaxas(t) {
   const cv = t.conversao_reuniao;
   const T = cv && cv.total ? cv.total[V] : null;
   const cp = x => x && x.pct != null ? fmtPctBA(x.pct) : "—";
-  document.getElementById("taxasGerais").innerHTML =
+  const R = t.reabertura;
+  let cardRea;
+  if (!R) cardRea = card("Reabertura · Sniper", "…", null, falta("rea", "reabertura"));
+  else {
+    const entradas = (ld.por_funil.Sniper ? ld.por_funil.Sniper.leads : 0) + R.negocios;
+    const origem = Object.keys(R.por_origem).map(k => `${k}: ${R.por_origem[k]}`).join(" · ") || "sem reabertura";
+    cardRea = card("Reabertura · Sniper", R.negocios, ld._vazio || !entradas ? null : null,
+      `${R.negocios} negócios perdidos reabertos no mês (${R.ainda_abertos} ainda abertos) = ${ld._vazio ? "…" : fmtPctBA(R.negocios / entradas * 100)} de ${entradas} entradas (leads do mês + reabertos) · origem: ${origem}` +
+      (R.parcial ? ` · <b>parcial: ${R.analisados} de ${R.candidatos} negócios analisados</b>` : ""));
+  }
+  document.getElementById("taxasGerais").innerHTML = cardRea +
     card("% MQL (MQ1)", pct(ld.mes.pct_mql), null, "MQL ÷ leads do mês (Sniper + Olympus)") +
     card("Taxa de conexão (CX2)", pct(ld.mes.conexao), null, "leads conectados ÷ leads do mês") +
     (T ? card("Qualificação · Sim + Vazio", pct(T.qual_sim_vazio), null, `${T.sim + T.vazio} de ${T.reunioes} reuniões feitas (painel, não é regra da CRN)`) +
