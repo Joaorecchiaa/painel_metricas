@@ -789,7 +789,12 @@
 
     <h2 class="titulo-tabela titulo-ba-destaque">TAXAS DO MÊS (CRN)</h2>
     <div id="taxasGerais" class="perdidos-resumo"></div>
-    <div class="papel-titulo" style="margin-top:16px;">Reabertura · detalhamento (Sniper + Olympus)</div>
+    <h2 class="titulo-tabela titulo-ba-destaque" style="margin-top:22px;">CLOSERS DO OLYMPUS · QUALIFICAÇÃO, CONVERSÃO E GANHOS</h2>
+    <div id="taxasCv2Nota" style="font-size:11px; color:var(--muted); margin:2px 0 8px;"></div>
+    <div class="tabela-wrap"><table class="fct" id="taxasCv2"></table></div>
+    <details id="taxasReaDetails" style="margin-top:22px; border:1px solid var(--border, #e5e7eb); border-radius:8px; padding:8px 12px;">
+      <summary style="cursor:pointer; font-weight:700;">Reabertura · detalhamento e exportação (Sniper + Olympus)</summary>
+    
     <div id="taxasReaNota" style="font-size:11px; color:var(--muted); margin:2px 0 8px;"></div>
     <div id="taxasReaResumo" class="perdidos-resumo"></div>
     <div style="display:flex; gap:8px; align-items:center; margin:8px 0 0; flex-wrap:wrap;">
@@ -805,9 +810,7 @@
     </div>
     <div id="taxasReaDiag" style="font-size:12px; margin:4px 0 8px;"></div>
     <div class="tabela-wrap" style="max-height:420px; overflow:auto;"><table class="fct" id="taxasReaTab"></table></div>
-    <div class="papel-titulo" style="margin-top:16px;">Closers do Olympus · qualificação, conversão e ganhos</div>
-    <div id="taxasCv2Nota" style="font-size:11px; color:var(--muted); margin:2px 0 8px;"></div>
-    <div class="tabela-wrap"><table class="fct" id="taxasCv2"></table></div>
+    </details>
     <div id="taxasCarimbo" style="font-size:11px; color:var(--muted); margin-top:10px;"></div>
   </div>
 </div>
@@ -1548,7 +1551,7 @@ function renderizarReabertura(t, R, mesRot) {
   if (!R) { nota.textContent = ""; resumo.innerHTML = ""; document.getElementById("taxasReaTab").innerHTML = ""; document.getElementById("taxasReaDiag").textContent = t._erros && t._erros.rea ? "Erro em reabertura: " + t._erros.rea : "carregando..."; return; }
   REA_DADOS = R;
   const V = R.visoes[REA_FUNIL];
-  nota.textContent = `Reabertura = negócio ABERTO cuja data da última aplicação não é de ${mesRot}. É uma foto dos abertos de agora (${R.foto_de}), não o fluxo do mês, e mistura reabertos de verdade com negócios antigos que nunca foram perdidos. Não depende do seletor Todos / Criados no mês. Visão: ${REA_FUNIL === "Total" ? "Sniper + Olympus" : REA_FUNIL}.`;
+  nota.textContent = `Reabertura = negócio ABERTO cuja data da última aplicação não é de ${mesRot}. É uma foto dos abertos de agora (${R.foto_de}), não o fluxo do mês, e mistura reabertos de verdade com negócios antigos que nunca foram perdidos. O mês de referência é o do seletor de mês/ano do painel (no mês seguinte a referência passa a ser o novo mês). Não depende do seletor Todos / Criados no mês. Visão: ${REA_FUNIL === "Total" ? "Sniper + Olympus" : REA_FUNIL}.`;
   const c = (rot, v, sub) => `<div class="perdidos-resumo-card"><div class="rotulo">${rot}</div><div class="valor" style="font-size:18px;">${v}</div><div style="font-size:11px; color:var(--muted); margin-top:4px;">${sub}</div></div>`;
   resumo.innerHTML = c("Abertos", V.total_abertos, "base do %") + c(`Aplicação em ${mesRot}`, V.aplicacao_no_mes, fmtPctBA(V.aplicacao_no_mes / V.total_abertos * 100)) +
     c("Reabertura", V.reabertura, `${fmtPctBA(V.pct)} dos abertos · ${fmtPctBA(V.pct_com_data)} sem contar os sem data`) + c("Sem data de aplicação", V.sem_data, fmtPctBA(V.sem_data / V.total_abertos * 100));
