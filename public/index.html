@@ -789,6 +789,16 @@
 
     <h2 class="titulo-tabela titulo-ba-destaque">TAXAS DO MÊS (CRN)</h2>
     <div id="taxasGerais" class="perdidos-resumo"></div>
+    <div class="papel-titulo" style="margin-top:16px;">Reabertura do Sniper · detalhamento</div>
+    <div id="taxasReaNota" style="font-size:11px; color:var(--muted); margin:2px 0 8px;"></div>
+    <div id="taxasReaResumo" class="perdidos-resumo"></div>
+    <div id="taxasReaBotoes" style="display:flex; gap:8px; margin:8px 0; flex-wrap:wrap;">
+      <button onclick="reaMostrar('reab')" id="btnReaReab">Reabertura (aplicação fora do mês)</button>
+      <button onclick="reaMostrar('sem')" id="btnReaSem">Sem data de aplicação</button>
+      <button onclick="reaCsv()">Baixar CSV</button>
+    </div>
+    <div id="taxasReaDiag" style="font-size:12px; margin:4px 0 8px;"></div>
+    <div class="tabela-wrap" style="max-height:420px; overflow:auto;"><table class="fct" id="taxasReaTab"></table></div>
     <div class="papel-titulo" style="margin-top:16px;">Closers do Olympus · qualificação, conversão e ganhos</div>
     <div id="taxasCv2Nota" style="font-size:11px; color:var(--muted); margin:2px 0 8px;"></div>
     <div class="tabela-wrap"><table class="fct" id="taxasCv2"></table></div>
@@ -1472,7 +1482,7 @@ async function buscarTaxasParte(rota, chave) {
 
 function montarTaxasMerge() {
   const e = TAXAS_ESTADO;
-  return { ...e.base, leads: e.leads, conversao_reuniao: e.cv2, reabertura: e.rea && e.rea.reabertura, _erros: e.erros };
+  return { ...e.base, leads: e.leads, conversao_reuniao: e.cv2, reabertura: e.rea, _erros: e.erros };
 }
 
 async function carregarTaxas() {
@@ -1483,16 +1493,9 @@ async function carregarTaxas() {
   carregando.style.display = ""; carregando.textContent = "Carregando metas, ganhos e reuniões...";
   conteudo.style.display = "none";
   TAXAS_ESTADO = { base: null, leads: null, cv2: null, rea: null, erros: {} };
-  const partes = [["taxas", "taxas", "base"], ["taxas_leads", "taxas_leads", "leads"], ["taxas_cv2", "taxas_cv2", "cv2"]];
+  const partes = [["taxas", "taxas", "base"], ["taxas_leads", "taxas_leads", "leads"], ["taxas_cv2", "taxas_cv2", "cv2"], ["taxas_reabertura", "taxas_reabertura", "rea"]];
   let pendentes = partes.length;
-  const fim = () => {
-    if (--pendentes === 0) {
-      taxasCarregada = true;
-      // reabertura lê o histórico de cada negócio: roda depois das outras, para não estourar o limite de requisições do Pipedrive
-      buscarTaxasParte("taxas_reabertura", "taxas_reabertura").then(d => { TAXAS_ESTADO.rea = d; }).catch(e => { TAXAS_ESTADO.erros.rea = e.message; })
-        .finally(() => { btn.disabled = false; btn.textContent = "Atualizar"; if (TAXAS_ESTADO.base) renderizarTaxas(montarTaxasMerge()); });
-    }
-  };
+  const fim = () => { if (--pendentes === 0) { btn.disabled = false; btn.textContent = "Atualizar"; taxasCarregada = true; } };
   partes.forEach(([rota, chave, slot]) => {
     buscarTaxasParte(rota, chave).then(d => { TAXAS_ESTADO[slot] = d; }).catch(e => { TAXAS_ESTADO.erros[slot] = e.message; })
       .finally(() => {
@@ -1502,6 +1505,45 @@ async function carregarTaxas() {
         fim();
       });
   });
+}
+
+let REA_VISTA = "reab", REA_DADOS = null;
+function reaMostrar(v) { REA_VISTA = v; if (REA_DADOS) desenharReaTabela(); }
+function esc2(x) { return String(x ?? "").replace(/[&<>]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c])); }
+function desenharReaTabela() {
+  const R = REA_DADOS, sem = REA_VISTA === "sem";
+  const lista = sem ? R.sem_data_diag.negocios : R.negocios;
+  document.getElementById("btnReaReab").style.fontWeight = sem ? "400" : "700";
+  document.getElementById("btnReaSem").style.fontWeight = sem ? "700" : "400";
+  const cont = o => Object.keys(o).map(k => `${esc2(k)}: <b>${o[k]}</b>`).join(" · ") || "—";
+  document.getElementById("taxasReaDiag").innerHTML = sem
+    ? `<div><b>Por que estes ${R.sem_data} negócios não têm data de aplicação?</b> O campo "Data da última aplicação" só é preenchido quando o lead entra pelo formulário de aplicação. Estes negócios foram criados de outra forma:</div>
+       <div>Origem de criação: ${cont(R.sem_data_diag.por_origem)}</div><div>Criados por: ${cont(R.sem_data_diag.por_criador)}</div>
+       <div>Ano de criação: ${cont(R.sem_data_diag.por_ano_criacao)}</div><div>Etapa atual: ${cont(R.sem_data_diag.por_etapa)}</div>`
+    : `<div>Por etapa: ${cont(R.por_etapa)}</div><div>Por responsável: ${cont(R.por_dono)}</div><div>Por mês da última aplicação: ${cont(R.por_mes_aplicacao)}</div>`;
+  document.getElementById("taxasReaTab").innerHTML = `<thead><tr><th>ID</th><th>Negócio</th><th>Etapa</th><th>Responsável</th><th>Última aplicação</th><th>Criado em</th>${sem ? "<th>Origem</th><th>Criado por</th>" : ""}</tr></thead><tbody>` +
+    lista.map(i => `<tr><td><a href="${i.url}" target="_blank" rel="noopener">#${i.id}</a></td><td style="text-align:left">${esc2(i.titulo)}</td><td>${esc2(i.etapa)}</td><td>${esc2(i.dono)}</td><td>${i.aplicacao || "—"}</td><td>${i.criado}</td>${sem ? `<td>${esc2(i.origem)}</td><td>${esc2(i.criador)}</td>` : ""}</tr>`).join("") + "</tbody>";
+}
+function reaCsv() {
+  if (!REA_DADOS) return;
+  const sem = REA_VISTA === "sem", lista = sem ? REA_DADOS.sem_data_diag.negocios : REA_DADOS.negocios;
+  const cab = ["ID", "Negócio", "Etapa", "Responsável", "Última aplicação", "Criado em", "Origem", "Criado por", "Link"];
+  const q = v => `"${String(v ?? "").replace(/"/g, '""')}"`;
+  const csv = "\ufeff" + [cab.map(q).join(";")].concat(lista.map(i => [i.id, i.titulo, i.etapa, i.dono, i.aplicacao, i.criado, i.origem, i.criador, i.url].map(q).join(";"))).join("\n");
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
+  a.download = sem ? "sniper_sem_data_aplicacao.csv" : "sniper_reabertura.csv";
+  a.click();
+}
+function renderizarReabertura(t, R, mesRot) {
+  const nota = document.getElementById("taxasReaNota"), resumo = document.getElementById("taxasReaResumo");
+  if (!R) { nota.textContent = ""; resumo.innerHTML = ""; document.getElementById("taxasReaTab").innerHTML = ""; document.getElementById("taxasReaDiag").textContent = t._erros && t._erros.rea ? "Erro em reabertura: " + t._erros.rea : "carregando..."; return; }
+  REA_DADOS = R;
+  nota.textContent = `Reabertura = negócio ABERTO do funil Sniper cuja data da última aplicação não é de ${mesRot}. É uma foto dos abertos de agora (${R.foto_de}), não o fluxo do mês, e mistura reabertos de verdade com negócios antigos que nunca foram perdidos. Não depende do seletor Todos / Criados no mês.`;
+  const c = (rot, v, sub) => `<div class="perdidos-resumo-card"><div class="rotulo">${rot}</div><div class="valor" style="font-size:18px;">${v}</div><div style="font-size:11px; color:var(--muted); margin-top:4px;">${sub}</div></div>`;
+  resumo.innerHTML = c("Abertos no Sniper", R.total_abertos, "base do %") + c(`Aplicação em ${mesRot}`, R.aplicacao_no_mes, fmtPctBA(R.aplicacao_no_mes / R.total_abertos * 100)) +
+    c("Reabertura", R.reabertura, `${fmtPctBA(R.pct)} dos abertos · ${fmtPctBA(R.pct_com_data)} sem contar os sem data`) + c("Sem data de aplicação", R.sem_data, fmtPctBA(R.sem_data / R.total_abertos * 100));
+  desenharReaTabela();
 }
 
 let TAXAS_VISAO = "todos", TAXAS_ULTIMO = null;
@@ -1566,15 +1608,11 @@ function renderizarTaxas(t) {
   const T = cv && cv.total ? cv.total[V] : null;
   const cp = x => x && x.pct != null ? fmtPctBA(x.pct) : "—";
   const R = t.reabertura;
-  let cardRea;
-  if (!R) cardRea = card("Reabertura · Sniper", "…", null, falta("rea", "reabertura"));
-  else {
-    const entradas = (ld.por_funil.Sniper ? ld.por_funil.Sniper.leads : 0) + R.negocios;
-    const origem = Object.keys(R.por_origem).map(k => `${k}: ${R.por_origem[k]}`).join(" · ") || "sem reabertura";
-    cardRea = card("Reabertura · Sniper", `${R.negocios} · ${ld._vazio || !entradas ? "…" : fmtPctBA(R.negocios / entradas * 100)}`, null,
-      `${R.negocios} negócios perdidos reabertos no mês (${R.ainda_abertos} ainda abertos) de ${entradas} entradas (leads do mês + reabertos) · origem: ${origem}` +
-      (R.parcial ? ` · <b>parcial: ${R.analisados} de ${R.candidatos} negócios analisados</b>` : ""));
-  }
+  const mesRot = `${String(t.mes).padStart(2, "0")}/${t.ano}`;
+  const cardRea = !R ? card("Reabertura · Sniper", "…", null, falta("rea", "reabertura"))
+    : card("Reabertura · Sniper", `${R.reabertura} · ${pct(R.pct)}`, null,
+        `${R.reabertura} de ${R.total_abertos} negócios abertos do Sniper com última aplicação fora de ${mesRot} · ${pct(R.pct_com_data)} sem contar os ${R.sem_data} sem data de aplicação · foto de ${R.foto_de}`);
+  renderizarReabertura(t, R, mesRot);
   const fs = ld.por_funil.Sniper, fo = ld.por_funil.Olympus;
   const pr = f => f && f.leads ? fmtPctBA(f.reaplicados / f.leads * 100) : "—";
   const cardReap = ld._vazio ? card("Reaplicação · Sniper", "…", null, falta("leads", "leads"))
