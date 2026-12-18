@@ -569,6 +569,17 @@
   th.grupo-ontem, td.grupo-ontem { background: #f9fafb; }
   th.grupo-inicio, td.grupo-inicio { border-left: 2px solid var(--border); }
   thead tr:first-child th { border-bottom: 1px solid var(--border); }
+
+  /* Botões em grupo (segmented) e botão de exportar */
+  .seg { display: inline-flex; background: #f3f4f6; border: 1px solid var(--border); border-radius: 10px; padding: 3px; gap: 2px; }
+  .seg button { all: unset; cursor: pointer; font-size: 12px; font-weight: 600; color: var(--muted); padding: 6px 14px; border-radius: 8px; transition: background .15s, color .15s, box-shadow .15s; white-space: nowrap; }
+  .seg button:hover { color: var(--accent); background: #e9ebef; }
+  .seg button.ativo { background: #111827; color: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.25); }
+  .btn-export { all: unset; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 700; color: #fff; background: #15803d; padding: 7px 14px; border-radius: 8px; box-shadow: 0 1px 3px rgba(0,0,0,.2); transition: background .15s, transform .05s; }
+  .btn-export:hover { background: #166534; }
+  .btn-export:active { transform: translateY(1px); }
+  .grupo-botoes { display: flex; gap: 10px; align-items: center; margin: 10px 0 0; flex-wrap: wrap; }
+  .grupo-botoes .rot { font-size: 12px; color: var(--muted); font-weight: 600; }
 </style>
 </head>
 <body class="sem-login">
@@ -771,10 +782,10 @@
   <div id="taxasConteudo" style="display:none;">
     <div id="taxasAlerta" class="perdidos-bloqueado" style="text-align:left; margin:0 0 12px;"></div>
     <div id="taxasAviso" style="font-size:12px; color:#b45309; margin-bottom:6px;"></div>
-    <div style="display:flex; gap:8px; align-items:center; margin:4px 0 10px; flex-wrap:wrap;">
-      <span style="font-size:12px; color:var(--muted);">Visão dos negócios:</span>
-      <button id="btnVisaoTodos" onclick="taxasVisao('todos')">Todos</button>
-      <button id="btnVisaoCriados" onclick="taxasVisao('criados')">Criados no mês</button>
+    <div class="grupo-botoes" style="margin:4px 0 10px;">
+      <span class="rot">Visão dos negócios</span>
+      <div class="seg"><button id="btnVisaoTodos" onclick="taxasVisao('todos')">Todos</button>
+      <button id="btnVisaoCriados" onclick="taxasVisao('criados')">Criados no mês</button></div>
       <span id="taxasVisaoNota" style="font-size:11px; color:var(--muted);"></span>
     </div>
 
@@ -797,16 +808,17 @@
     
     <div id="taxasReaNota" style="font-size:11px; color:var(--muted); margin:2px 0 8px;"></div>
     <div id="taxasReaResumo" class="perdidos-resumo"></div>
-    <div style="display:flex; gap:8px; align-items:center; margin:8px 0 0; flex-wrap:wrap;">
-      <span style="font-size:12px; color:var(--muted);">Funil:</span>
-      <button id="btnReaFTotal" onclick="reaFunil('Total')">Total (Sniper + Olympus)</button>
+    <div class="grupo-botoes">
+      <span class="rot">Funil</span>
+      <div class="seg"><button id="btnReaFTotal" onclick="reaFunil('Total')">Total (Sniper + Olympus)</button>
       <button id="btnReaFSniper" onclick="reaFunil('Sniper')">Sniper</button>
-      <button id="btnReaFOlympus" onclick="reaFunil('Olympus')">Olympus</button>
+      <button id="btnReaFOlympus" onclick="reaFunil('Olympus')">Olympus</button></div>
     </div>
-    <div id="taxasReaBotoes" style="display:flex; gap:8px; margin:8px 0; flex-wrap:wrap;">
-      <button onclick="reaMostrar('reab')" id="btnReaReab">Reabertura (aplicação fora do mês)</button>
-      <button onclick="reaMostrar('sem')" id="btnReaSem">Sem data de aplicação</button>
-      <button onclick="reaCsv()">Baixar CSV</button>
+    <div id="taxasReaBotoes" class="grupo-botoes" style="margin:10px 0;">
+      <span class="rot">Lista</span>
+      <div class="seg"><button onclick="reaMostrar('reab')" id="btnReaReab">Reabertura (aplicação fora do mês)</button>
+      <button onclick="reaMostrar('sem')" id="btnReaSem">Sem data de aplicação</button></div>
+      <button class="btn-export" onclick="reaCsv()" style="margin-left:auto;">⬇ Exportar CSV</button>
     </div>
     <div id="taxasReaDiag" style="font-size:12px; margin:4px 0 8px;"></div>
     <div class="tabela-wrap" style="max-height:420px; overflow:auto;"><table class="fct" id="taxasReaTab"></table></div>
@@ -1523,9 +1535,9 @@ function esc2(x) { return String(x ?? "").replace(/[&<>]/g, c => ({ "&": "&amp;"
 function desenharReaTabela() {
   const V = REA_DADOS.visoes[REA_FUNIL], sem = REA_VISTA === "sem";
   const lista = sem ? V.sem_data_diag.negocios : V.negocios;
-  document.getElementById("btnReaReab").style.fontWeight = sem ? "400" : "700";
-  document.getElementById("btnReaSem").style.fontWeight = sem ? "700" : "400";
-  ["Total", "Sniper", "Olympus"].forEach(f => { document.getElementById("btnReaF" + f).style.fontWeight = REA_FUNIL === f ? "700" : "400"; });
+  document.getElementById("btnReaReab").classList.toggle("ativo", !sem);
+  document.getElementById("btnReaSem").classList.toggle("ativo", sem);
+  ["Total", "Sniper", "Olympus"].forEach(f => { document.getElementById("btnReaF" + f).classList.toggle("ativo", REA_FUNIL === f); });
   const cont = o => Object.keys(o).map(k => `${esc2(k)}: <b>${o[k]}</b>`).join(" · ") || "—";
   document.getElementById("taxasReaDiag").innerHTML = sem
     ? `<div><b>Por que estes ${V.sem_data} negócios não têm data de aplicação?</b> O campo "Data da última aplicação" só é preenchido quando o lead entra pelo formulário de aplicação. Estes negócios foram criados de outra forma:</div>
@@ -1565,8 +1577,8 @@ function renderizarTaxas(t) {
   if (!t) return;
   TAXAS_ULTIMO = t;
   const V = TAXAS_VISAO;
-  document.getElementById("btnVisaoTodos").style.fontWeight = V === "todos" ? "700" : "400";
-  document.getElementById("btnVisaoCriados").style.fontWeight = V === "criados" ? "700" : "400";
+  document.getElementById("btnVisaoTodos").classList.toggle("ativo", V === "todos");
+  document.getElementById("btnVisaoCriados").classList.toggle("ativo", V === "criados");
   document.getElementById("taxasVisaoNota").textContent = V === "todos"
     ? "Todos: negócios de qualquer data de criação." : "Criados no mês: só negócios cuja data de criação é neste mês (reaplicados com criação antiga ficam de fora).";
   const m = fmtMoedaBA, o = t.olympus, sn = t.sniper;
